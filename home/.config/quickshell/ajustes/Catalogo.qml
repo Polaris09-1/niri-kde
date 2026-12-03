@@ -21,9 +21,10 @@ QtObject {
         { id: "energia", t: "Energía y bloqueo", ic: 0xF0079, d: "Modos de energía, batería y cuándo se bloquea o suspende.",
           restablece: "Vuelve a los tiempos de fábrica. No cambia el modo de energía, el límite de carga ni la cafeína." },
         { id: "entrada", t: "Teclado, mouse y touchpad", ic: 0xF030C, d: "Se aplica al instante. niri comprueba cada cambio antes de usarlo." },
-        { id: "atajos", t: "Atajos", ic: 0xF0633, fase: 4 },
+        { id: "atajos", t: "Atajos", ic: 0xF0633, d: "Todos los atajos de teclado y los tuyos propios. niri comprueba cada cambio antes de usarlo.",
+          restablece: "Borra tus atajos propios. Los del escritorio no cambian." },
         { id: "avisos", t: "Notificaciones", ic: 0xF009A, d: "Se aplica al instante. Los avisos siempre quedan en el historial de la campana." },
-        { id: "apps", t: "Aplicaciones", ic: 0xF003B, fase: 4 },
+        { id: "apps", t: "Aplicaciones", ic: 0xF003B, d: "Con qué se abre cada tipo de archivo y qué apps arrancan al iniciar sesión.", sinRestablecer: true },
         { id: "terminal", t: "Terminal", ic: 0xF018D, fase: 5 },
         { id: "fecha", t: "Fecha, hora e idioma", ic: 0xF0150, fase: 5 },
         { id: "acerca", t: "Acerca de", ic: 0xF02FC, fase: 5 }
@@ -116,6 +117,16 @@ QtObject {
           a: "Iconos y grupos de la carpeta Desktop. Ocultos conservan su sitio y se ven al personalizar.", p: "iconos desktop archivos carpeta" },
         { id: "escritorio.blur", s: "dock", g: "Escritorio", tipo: "interruptor", def: true, t: "Vidrio esmerilado en los widgets",
           a: "Difumina el fondo detrás de las tarjetas. Con fondo de vídeo gasta algo más de GPU.", p: "blur desenfoque tarjetas widgets" },
+
+        // ---------- Atajos (los pinta SeccionAtajos.qml) ----------
+        // niri.atajos: [{ tecla, tipo: "app"|"cmd", app, nombre, cmd }] → bloque binds de ajustes.kdl
+        { id: "niri.atajos", s: "atajos", tipo: "libre", def: [], t: "Tus atajos", p: "propio nuevo crear tecla combinacion abrir app comando personalizado" },
+        { id: "atajos.lista", s: "atajos", tipo: "libre", t: "Todos los atajos", p: "teclas combinaciones super lista ayuda chuleta" },
+
+        // ---------- Aplicaciones (las pinta SeccionApps.qml) ----------
+        { id: "apps.predeterminadas", s: "apps", tipo: "libre", t: "Aplicaciones predeterminadas",
+          p: "abrir con navegador archivos imagenes video musica pdf texto correo mime por defecto" },
+        { id: "apps.inicio", s: "apps", tipo: "libre", t: "Apps al iniciar sesión", p: "autostart arranque inicio automatico" },
 
         // ---------- Barra y píldoras ----------
         { id: "barra.islaIzq", s: "barra", g: "Islas", tipo: "interruptor", def: true, t: "Isla de workspaces", a: "Workspaces y ventana activa, a la izquierda.", p: "izquierda" },

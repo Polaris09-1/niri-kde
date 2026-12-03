@@ -32,6 +32,8 @@
 .local/bin/ajustes-cursor.sh
 .local/bin/colores-matugen.sh
 .local/bin/colores-aplicar.sh
+.local/bin/ajustes-atajos.py
+.local/bin/ajustes-apps.py
 .local/bin/espejo.sh
 .local/bin/grabar.sh
 .local/bin/galeria-abrir.sh

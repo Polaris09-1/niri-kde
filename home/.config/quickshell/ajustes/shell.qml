@@ -194,6 +194,13 @@ ShellRoot {
     Timer { id: finColores; interval: 8000; onTriggered: root.coloresAplicando = false }
 
     // ===== Generar ajustes.kdl =====
+    // Tecla de niri comparable: modificadores sin orden ni mayúsculas, Mod = Super (igual que ajustes-atajos.py)
+    function teclaNormal(tecla) {
+        var p = String(tecla).split("+")
+        var mods = p.slice(0, -1).map(m => ["mod", "super", "win"].indexOf(m.toLowerCase()) >= 0 ? "super" : m.toLowerCase())
+        mods = mods.filter((m, i) => mods.indexOf(m) === i).sort()
+        return mods.concat([p[p.length - 1].toLowerCase()]).join("+")
+    }
     function kdlTexto(t) { return '"' + String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"' }
     function generarKdl(e) {
         function v(id) { return e[id] !== undefined ? e[id] : root.fabrica(id) }
@@ -285,6 +292,18 @@ ShellRoot {
             'Mod+WheelScrollRight { focus-column-right; }', 'Mod+WheelScrollLeft { focus-column-left; }',
             'Mod+Shift+WheelScrollDown { focus-column-right; }', 'Mod+Shift+WheelScrollUp { focus-column-left; }',
             'Mod+TouchpadScrollRight cooldown-ms=200 { focus-column-right; }', 'Mod+TouchpadScrollLeft cooldown-ms=200 { focus-column-left; }')
+        // Atajos propios (Ajustes → Atajos). Mandan sobre los de config.kdl con la misma tecla (niri: el último
+        // gana entre archivos); dentro de este bloque una tecla repetida sería un error, así que también ganan
+        // a los del modo infinito.
+        var propios = (v("niri.atajos") || []).filter(a => a && /^[A-Za-z0-9_+]+$/.test(a.tecla || ""))
+        var clavesPropias = propios.map(a => root.teclaNormal(a.tecla))
+        binds = binds.filter(b => clavesPropias.indexOf(root.teclaNormal(b.split(" ")[0])) < 0)
+        propios.forEach(a => {
+            if (a.tipo === "app" && a.app) binds.push(a.tecla + " hotkey-overlay-title=" + root.kdlTexto("Abrir " + (a.nombre || a.app))
+                + " { spawn \"gtk-launch\" " + root.kdlTexto(a.app) + "; }")
+            else if (a.tipo === "cmd" && a.cmd) binds.push(a.tecla + " hotkey-overlay-title=" + root.kdlTexto(a.nombre || a.cmd)
+                + " { spawn-sh " + root.kdlTexto(a.cmd) + "; }")
+        })
         if (binds.length) {
             t.push("binds {")
             binds.forEach(b => t.push("    " + b))
@@ -382,6 +401,30 @@ ShellRoot {
         else Pipewire.preferredDefaultAudioSource = n
     }
     // Lo que no vive en ajustes.json: va a su dueño (PipeWire, hola, bloqueo, NetworkManager, BlueZ)
+    // ===== Aplicaciones: ajustes-apps.py (predeterminadas e inicio). Las secciones escuchan appsCambiadas. =====
+    signal appsCambiadas()
+    property var colaApps: []
+    function correrApps(args) {
+        root.colaApps = root.colaApps.concat([args])
+        if (!pApps.running) root.siguienteApps()
+    }
+    function siguienteApps() {
+        if (root.colaApps.length === 0) return
+        pApps.command = [root.bin + "ajustes-apps.py"].concat(root.colaApps[0])
+        root.colaApps = root.colaApps.slice(1)
+        pApps.running = true
+    }
+    Process {
+        id: pApps
+        property string err: ""
+        stderr: StdioCollector { onStreamFinished: pApps.err = text.trim() }
+        onExited: code => Qt.callLater(() => {
+            if (code !== 0) root.avisar("No se pudo cambiar: " + (pApps.err || ("error " + code)), true)
+            root.appsCambiadas()
+            root.siguienteApps()
+        })
+    }
+
     // ===== Apps fijadas del dock (las guarda el dock en dock/fijadas.json y lo vigila) =====
     property var fijadas: []
     FileView {
@@ -402,6 +445,8 @@ ShellRoot {
     function deshacerExterno(a) {
         var hola = ["qs", "-c", "hola", "ipc", "call", "hola"]
         if (a.clave === "ext.fijadas") { root.ponerFijadas(a.antes); return }
+        if (a.clave === "ext.mime") { root.correrApps(["restaurar", a.cat, typeof a.antes === "string" ? a.antes : "{}"]); return }
+        if (a.clave === "ext.inicio") { root.correrApps(["inicio-poner", a.id, a.antes]); return }
         if (a.clave === "ext.espejo") root.ejecutar([root.scriptEspejo, "poner"].concat(a.antes ? [a.antes.origen, a.antes.destino] : ["-"]))
         else if (a.clave === "ext.brillo") root.ejecutar(["brightnessctl", "-q", "set", a.antes + "%"])
         else if (a.clave === "ext.luzModo") root.ejecutar(hola.concat(["luzNocturna", a.antes]))
@@ -960,15 +1005,18 @@ ShellRoot {
 
                         // Parte con pantalla propia
                         Loader {
-                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock"].indexOf(root.seccion) >= 0
+                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock", "atajos", "apps"].indexOf(root.seccion) >= 0
                             visible: active
                             width: parent.width
                             sourceComponent: root.seccion === "sonido" ? compSonido : root.seccion === "pantalla" ? compPantalla
                                 : root.seccion === "energia" ? compEnergia : root.seccion === "red" ? compRed
-                                : root.seccion === "apariencia" ? compApariencia : root.seccion === "dock" ? compDock : null
+                                : root.seccion === "apariencia" ? compApariencia : root.seccion === "dock" ? compDock
+                                : root.seccion === "atajos" ? compAtajos : root.seccion === "apps" ? compApps : null
                         }
                         Component { id: compApariencia; SeccionApariencia { raiz: root } }
                         Component { id: compDock; SeccionDock { raiz: root } }
+                        Component { id: compAtajos; SeccionAtajos { raiz: root } }
+                        Component { id: compApps; SeccionApps { raiz: root } }
                         Component { id: compSonido; SeccionSonido { raiz: root } }
                         Component { id: compPantalla; SeccionPantalla { raiz: root } }
                         Component { id: compEnergia; SeccionEnergia { raiz: root } }

@@ -47,6 +47,7 @@ ShellRoot {
         onFileChanged: reload()
         onLoaded: {
             var t = text()
+            if (root.coloresAplicando) { root.coloresAplicando = false; finColores.stop() }
             for (var nombre of ["surface", "surfaceText", "primary", "primaryText"]) {
                 var m = new RegExp("property color " + nombre + "\\s*:\\s*\"(#[0-9a-fA-F]{6,8})\"").exec(t)
                 if (m) colores[nombre] = m[1]
@@ -85,7 +86,8 @@ ShellRoot {
     // ===== Cambios =====
     // cambios: { clave: valor }; undefined = volver a fábrica. Las claves "sonido." no pasan por aquí.
     property bool aplicando: false
-    property var pendiente: null
+    property var cola: []            // pasos que esperan a que niri valide el anterior (en orden)
+    property var enCurso: null       // paso que niri está validando, hasta que se confirma
     function esNiri(k) { return k.indexOf("niri.") === 0 || k.indexOf("infinito.") === 0 }
 
     function cambiar(id, v) {
@@ -97,24 +99,39 @@ ShellRoot {
     }
     function aplicar(cambios, titulo, sinHistorial) {
         var antes = []
-        var nuevo = Object.assign({}, root.estado)
+        // Partir del último estado aún sin confirmar: si niri sigue validando un cambio, el siguiente se construía
+        // sobre el estado viejo y lo deshacía (dos clics seguidos: cursor + tamaño perdía el tema).
+        var base = root.cola.length ? root.cola[root.cola.length - 1].estado : root.enCurso ? root.enCurso.estado : root.estado
+        var nuevo = Object.assign({}, base)
         var tocaNiri = false
         for (var k in cambios) {
             var v = cambios[k]
-            if (JSON.stringify(v) === JSON.stringify(root.valor(k))) continue
-            antes.push({ clave: k, antes: root.estado[k] === undefined ? null : root.estado[k] })
+            var actual = base[k] !== undefined ? base[k] : root.fabrica(k)
+            if (JSON.stringify(v) === JSON.stringify(actual)) continue
+            antes.push({ clave: k, antes: base[k] === undefined ? null : base[k] })
             if (v === undefined || v === null || JSON.stringify(v) === JSON.stringify(root.fabrica(k))) delete nuevo[k]
             else nuevo[k] = v
             if (root.esNiri(k)) tocaNiri = true
         }
         if (antes.length === 0) return
-        var paso = { estado: nuevo, titulo: titulo, antes: antes, sinHistorial: !!sinHistorial }
-        if (!tocaNiri) { root.confirmar(paso); return }
-        // niri primero: si no lo acepta, nada cambia
-        if (pNiri.running) { root.pendiente = paso; return }
+        var paso = { estado: nuevo, titulo: titulo, antes: antes, sinHistorial: !!sinHistorial, niri: tocaNiri }
+        if (root.enCurso) { root.cola = root.cola.concat([paso]); return }
+        root.procesar(paso)
+    }
+    // niri primero: si no lo acepta, nada cambia
+    function procesar(paso) {
+        if (!paso.niri) { root.confirmar(paso); root.siguiente(); return }
         root.lanzarNiri(paso)
     }
+    function siguiente() {
+        root.enCurso = null
+        if (root.cola.length === 0) return
+        var p = root.cola[0]
+        root.cola = root.cola.slice(1)
+        root.procesar(p)
+    }
     function lanzarNiri(paso) {
+        root.enCurso = paso
         root.aplicando = true
         pNiri.paso = paso
         pNiri.stdinEnabled = true
@@ -136,8 +153,13 @@ ShellRoot {
             // El texto llega justo después de exited: se resuelve en la vuelta siguiente
             Qt.callLater(() => {
                 if (code === 0) root.confirmar(pNiri.paso)
-                else root.avisar("niri no aceptó el cambio y no se aplicó: " + (pNiri.errorTexto.trim() || ("error " + code)), true)
-                if (root.pendiente) { var p = root.pendiente; root.pendiente = null; root.lanzarNiri(p) }
+                else {
+                    // Los que esperaban se construyeron encima de este: tampoco se aplican
+                    var tambien = root.cola.length ? " (ni los " + root.cola.length + " cambios que venían detrás)" : ""
+                    root.cola = []
+                    root.avisar("niri no aceptó el cambio y no se aplicó" + tambien + ": " + (pNiri.errorTexto.trim() || ("error " + code)), true)
+                }
+                root.siguiente()
             })
         }
     }
@@ -147,7 +169,29 @@ ShellRoot {
         archivo.setText(JSON.stringify(paso.estado, null, 2) + "\n")
         if (!paso.sinHistorial) root.registrar(paso.titulo, paso.antes)
         else root.avisar("Deshecho: " + paso.titulo, false)
+        root.efectosFuera(paso)
     }
+
+    // Lo que no vive en ajustes.json ni en niri: también al deshacer y al restablecer, porque pasan por aquí.
+    // Se lanzan aparte (execDetached) para que sigan aunque se cierre la app.
+    readonly property string bin: Quickshell.env("HOME") + "/.local/bin/"
+    property bool coloresAplicando: false
+    function efectosFuera(paso) {
+        var claves = paso.antes.map(a => a.clave)
+        var e = paso.estado
+        function v(id) { return e[id] !== undefined ? e[id] : root.fabrica(id) }
+        if (claves.some(k => k.indexOf("colores.") === 0)) {
+            root.coloresAplicando = true
+            finColores.restart()
+            Quickshell.execDetached(["env", "COLORES_ESQUEMA=" + v("colores.esquema"), "COLORES_MODO=" + v("colores.modo"),
+                                     "COLORES_CONTRASTE=" + v("colores.contraste"), root.bin + "colores-aplicar.sh"])
+        }
+        if (claves.indexOf("niri.ap.cursor") >= 0 || claves.indexOf("niri.ap.cursorTam") >= 0)
+            Quickshell.execDetached([root.bin + "ajustes-cursor.sh", v("niri.ap.cursor") === "Adwaita" ? "-" : v("niri.ap.cursor"),
+                                     String(v("niri.ap.cursorTam"))])
+    }
+    // matugen tarda ~1 s; cuando reescribe Colors.qml (abajo, FileView de colores) se da por terminado
+    Timer { id: finColores; interval: 8000; onTriggered: root.coloresAplicando = false }
 
     // ===== Generar ajustes.kdl =====
     function kdlTexto(t) { return '"' + String(t).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"' }
@@ -178,6 +222,33 @@ ShellRoot {
         if (v("niri.mouse.zurdo")) t.push("        left-handed")
         bloque("niri.mouse").forEach(l => t.push("        " + l))
         t.push("    }", "}", "")
+
+        // Apariencia. "layout" se mezcla con el de config.kdl propiedad por propiedad; las window-rule se añaden
+        // al final y mandan sobre las de config.kdl. La sombra se enciende solo aquí: un "on" de config.kdl no se
+        // podría apagar desde un include.
+        var lay = []
+        if (v("niri.ap.gaps") !== 16) lay.push("    gaps " + v("niri.ap.gaps"))
+        var foco = v("niri.ap.foco")
+        if (foco === 0) lay.push("    focus-ring {", "        off", "    }")
+        else if (foco !== 3) lay.push("    focus-ring {", "        width " + foco, "    }")
+        // [softness, spread, desplazamiento y, color, color sin foco]; "normal" = la de siempre (2026-11-01)
+        var sombras = { suave: [24, 0, 4, "#00000050", "#00000030"], normal: [32, 2, 8, "#00000080", "#00000045"],
+                        marcada: [44, 4, 12, "#000000b0", "#00000066"] }
+        var so = sombras[v("niri.ap.sombra")]
+        if (so) lay.push("    shadow {", "        on", "        softness " + so[0], "        spread " + so[1],
+                         "        offset x=0 y=" + so[2], "        color " + root.kdlTexto(so[3]),
+                         "        inactive-color " + root.kdlTexto(so[4]), "    }")
+        if (lay.length) t.push("layout {", ...lay, "}", "")
+        if (v("niri.ap.radio") !== 12)
+            t.push("window-rule {", "    geometry-corner-radius " + v("niri.ap.radio"), "    clip-to-geometry true", "}", "")
+        if (!v("niri.ap.blur"))
+            t.push("window-rule {", "    background-effect {", "        blur false", "    }", "}", "")
+        if (v("niri.ap.cursor") !== "Adwaita" || v("niri.ap.cursorTam") !== 24)
+            t.push("cursor {", "    xcursor-theme " + root.kdlTexto(v("niri.ap.cursor")), "    xcursor-size " + v("niri.ap.cursorTam"), "}", "")
+        var anim = v("niri.ap.anim")
+        if (anim === "no") t.push("animations {", "    off", "}", "")
+        else if (anim === "rapidas") t.push("animations {", "    slowdown 0.7", "}", "")
+        else if (anim === "lentas") t.push("animations {", "    slowdown 1.6", "}", "")
 
         // Salidas: una por bloque (niri no las mezcla)
         var porSalida = {}
@@ -266,7 +337,8 @@ ShellRoot {
         if (!sec) return
         if (seccion === "sonido") { root.restablecerSonido(); return }
         var c = {}
-        root.opciones.filter(o => o.s === seccion && o.tipo !== "libre").forEach(o => c[o.id] = undefined)
+        // Las "libre" con valor de fábrica (colores.*) también se restablecen; las que no tienen valor son solo para el buscador
+        root.opciones.filter(o => o.s === seccion && (o.tipo !== "libre" || o.def !== undefined)).forEach(o => c[o.id] = undefined)
         if (seccion === "pantalla") Object.keys(root.estado).filter(k => k.indexOf("niri.output.") === 0 || k === "niri.principal").forEach(k => c[k] = undefined)
         root.aplicar(c, "Restablecer " + sec.t)
     }
@@ -310,8 +382,26 @@ ShellRoot {
         else Pipewire.preferredDefaultAudioSource = n
     }
     // Lo que no vive en ajustes.json: va a su dueño (PipeWire, hola, bloqueo, NetworkManager, BlueZ)
+    // ===== Apps fijadas del dock (las guarda el dock en dock/fijadas.json y lo vigila) =====
+    property var fijadas: []
+    FileView {
+        id: archivoFijadas
+        path: Quickshell.env("HOME") + "/.config/quickshell/dock/fijadas.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { var l = JSON.parse(text()).fijadas; if (Array.isArray(l)) root.fijadas = l } catch (e) {} }
+    }
+    function ponerFijadas(lista, titulo) {
+        if (JSON.stringify(lista) === JSON.stringify(root.fijadas)) return
+        if (titulo) root.registrar(titulo, [{ clave: "ext.fijadas", antes: root.fijadas }])
+        root.fijadas = lista
+        archivoFijadas.setText(JSON.stringify({ fijadas: lista }, null, 4) + "\n")
+    }
+
     function deshacerExterno(a) {
         var hola = ["qs", "-c", "hola", "ipc", "call", "hola"]
+        if (a.clave === "ext.fijadas") { root.ponerFijadas(a.antes); return }
         if (a.clave === "ext.espejo") root.ejecutar([root.scriptEspejo, "poner"].concat(a.antes ? [a.antes.origen, a.antes.destino] : ["-"]))
         else if (a.clave === "ext.brillo") root.ejecutar(["brightnessctl", "-q", "set", a.antes + "%"])
         else if (a.clave === "ext.luzModo") root.ejecutar(hola.concat(["luzNocturna", a.antes]))
@@ -870,12 +960,15 @@ ShellRoot {
 
                         // Parte con pantalla propia
                         Loader {
-                            active: ["sonido", "pantalla", "energia", "red"].indexOf(root.seccion) >= 0
+                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock"].indexOf(root.seccion) >= 0
                             visible: active
                             width: parent.width
                             sourceComponent: root.seccion === "sonido" ? compSonido : root.seccion === "pantalla" ? compPantalla
-                                : root.seccion === "energia" ? compEnergia : root.seccion === "red" ? compRed : null
+                                : root.seccion === "energia" ? compEnergia : root.seccion === "red" ? compRed
+                                : root.seccion === "apariencia" ? compApariencia : root.seccion === "dock" ? compDock : null
                         }
+                        Component { id: compApariencia; SeccionApariencia { raiz: root } }
+                        Component { id: compDock; SeccionDock { raiz: root } }
                         Component { id: compSonido; SeccionSonido { raiz: root } }
                         Component { id: compPantalla; SeccionPantalla { raiz: root } }
                         Component { id: compEnergia; SeccionEnergia { raiz: root } }
@@ -1132,6 +1225,12 @@ ShellRoot {
         function poner(id: string, jsonValor: string): void { root.cambiar(id, JSON.parse(jsonValor)) }
         function restablecerSeccion(s: string): void { root.restablecer(s) }
         function deshacerUltimo(): void { root.deshacer(0) }
+        // Apps fijadas del dock: "-" = verlas; "Firefox|Dolphin|@audio" = ponerlas en ese orden (entra en el historial).
+        // Con "|" y no JSON: el IPC de Quickshell parte una lista JSON en varios argumentos.
+        function fijadas(lista: string): string {
+            if (lista !== "-") root.ponerFijadas(lista === "" ? [] : lista.split("|"), "Dock: apps fijadas")
+            return JSON.stringify(root.fijadas)
+        }
         function info(): string {
             return JSON.stringify({ seccion: root.seccion, aplicando: root.aplicando, resaltada: root.resaltada,
                 aviso: root.avisoTexto, error: root.avisoError, cambios: root.historial.length, estado: root.estado })

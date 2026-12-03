@@ -8,9 +8,11 @@ import QtQuick
 // Las claves "niri." e "infinito." se escriben en ~/.config/niri/ajustes.kdl; las demás, en ajustes.json.
 QtObject {
     readonly property var secciones: [
-        { id: "apariencia", t: "Apariencia", ic: 0xF03D8, fase: 3 },
+        { id: "apariencia", t: "Apariencia", ic: 0xF03D8, d: "Colores del escritorio, aspecto de las ventanas, cursor y animaciones.",
+          restablece: "Vuelve a los colores, ventanas, cursor y animaciones de fábrica. No cambia el fondo." },
         { id: "barra", t: "Barra y píldoras", ic: 0xF056E, d: "Qué se ve en la barra superior y cómo se comporta." },
-        { id: "dock", t: "Dock y escritorio", ic: 0xF0379, fase: 3 },
+        { id: "dock", t: "Dock y escritorio", ic: 0xF10A9, d: "Tamaño y ola del dock, sus apps fijadas y el escritorio. Se aplica al instante.",
+          restablece: "Vuelve al dock y al escritorio de fábrica. No cambia las apps fijadas ni el diseño del escritorio." },
         { id: "pantalla", t: "Pantalla", ic: 0xF0379, d: "Cada cambio de monitor se prueba y vuelve solo si no lo confirmas.",
           restablece: "Quita lo elegido aquí para cada monitor. No cambia el brillo ni la luz nocturna." },
         { id: "sonido", t: "Sonido", ic: 0xF057E, d: "Salida, entrada y volumen de cada aplicación.", propia: true,
@@ -65,6 +67,55 @@ QtObject {
           a: "Super+U/I, Super+rueda y Super + dos dedos dan la vuelta. El escritorio vacío es una parada.", p: "circular vuelta" },
         { id: "infinito.columnas", s: "entrada", g: "Modo infinito", tipo: "interruptor", def: true, t: "Columnas y ventanas en ciclo",
           a: "Super+flechas dan la vuelta entre columnas y dentro de la columna.", p: "circular vuelta" },
+
+        // ---------- Apariencia ----------
+        // Colores: los pinta SeccionApariencia.qml (vista previa + Aplicar). Llevan "def", así que Restablecer los incluye.
+        { id: "colores.modo", s: "apariencia", tipo: "libre", def: "dark", t: "Modo oscuro o claro", p: "tema oscuro claro dark light noche colores" },
+        { id: "colores.esquema", s: "apariencia", tipo: "libre", def: "scheme-fidelity", t: "Estilo de colores",
+          p: "esquema paleta matugen fiel tonal expresivo vibrante neutro monocromo arcoiris colores" },
+        { id: "colores.contraste", s: "apariencia", tipo: "libre", def: 0, t: "Contraste de los colores", p: "accesibilidad legible colores" },
+
+        { id: "niri.ap.gaps", s: "apariencia", g: "Ventanas", tipo: "deslizador", def: 16, min: 0, max: 40, paso: 2, unidad: " px", cero: "Pegadas",
+          t: "Separación entre ventanas", p: "gaps huecos espacio margen" },
+        { id: "niri.ap.radio", s: "apariencia", g: "Ventanas", tipo: "deslizador", def: 12, min: 0, max: 24, paso: 1, unidad: " px", cero: "Rectas",
+          t: "Esquinas redondeadas", p: "radio bordes redondos corner" },
+        { id: "niri.ap.foco", s: "apariencia", g: "Ventanas", tipo: "deslizador", def: 3, min: 0, max: 8, paso: 1, unidad: " px", cero: "Sin borde",
+          t: "Borde de la ventana activa", a: "Del color principal del fondo.", p: "focus ring anillo foco resaltar" },
+        { id: "niri.ap.sombra", s: "apariencia", g: "Ventanas", tipo: "elegir", def: "normal", t: "Sombra",
+          lista: [{ v: "no", t: "Sin sombra" }, { v: "suave", t: "Suave" }, { v: "normal", t: "Normal" }, { v: "marcada", t: "Marcada" }],
+          p: "shadow sombras profundidad" },
+        { id: "niri.ap.blur", s: "apariencia", g: "Ventanas", tipo: "interruptor", def: true, t: "Vidrio esmerilado",
+          a: "Difumina lo que hay detrás de las ventanas transparentes, como la terminal. Apagado gasta menos GPU.", p: "blur desenfoque transparencia" },
+
+        { id: "niri.ap.cursor", s: "apariencia", g: "Cursor", tipo: "elegir", def: "Adwaita", t: "Tema del cursor",
+          a: "Las apps que ya estaban abiertas lo toman al volver a abrirlas.",
+          lista: [{ v: "Adwaita", t: "Adwaita" }, { v: "capitaine-cursors", t: "Capitaine" }, { v: "capitaine-cursors-light", t: "Capitaine blanco" }],
+          p: "puntero raton mouse flecha xcursor" },
+        { id: "niri.ap.cursorTam", s: "apariencia", g: "Cursor", tipo: "elegir", def: 24, t: "Tamaño del cursor",
+          lista: [{ v: 24, t: "Normal" }, { v: 32, t: "Grande" }, { v: 48, t: "Muy grande" }], p: "puntero raton grande accesibilidad" },
+
+        { id: "niri.ap.anim", s: "apariencia", g: "Animaciones", tipo: "elegir", def: "normal", t: "Velocidad",
+          a: "Abrir y cerrar ventanas, cambiar de workspace y la vista general.",
+          lista: [{ v: "rapidas", t: "Rápidas" }, { v: "normal", t: "Normales" }, { v: "lentas", t: "Lentas" }, { v: "no", t: "Sin animaciones" }],
+          p: "animacion movimiento efectos lento rapido reducir" },
+
+        // ---------- Dock y escritorio ----------
+        { id: "dock.fijadas", s: "dock", tipo: "libre", t: "Apps fijadas en el dock", p: "anclar quitar ordenar favoritos accesos" },
+        { id: "escritorio.personalizar", s: "dock", tipo: "libre", t: "Personalizar escritorio", p: "widgets reloj iconos editar mover" },
+        { id: "escritorio.cambiarFondo", s: "dock", tipo: "libre", t: "Cambiar fondo", p: "fondo pantalla wallpaper galeria imagen video" },
+        { id: "dock.tamano", s: "dock", g: "Dock", tipo: "deslizador", def: 26, min: 18, max: 48, paso: 2, unidad: " px", t: "Tamaño de los iconos", p: "grande pequeño" },
+        { id: "dock.separacion", s: "dock", g: "Dock", tipo: "deslizador", def: 8, min: 0, max: 20, paso: 1, unidad: " px", t: "Separación entre iconos", p: "espacio" },
+        { id: "dock.aumento", s: "dock", g: "Dock", tipo: "deslizador", def: 90, min: 0, max: 150, paso: 10, unidad: " %", cero: "Sin ola",
+          t: "Cuánto crecen al pasar el cursor", p: "ola zoom aumento magnificacion" },
+        { id: "dock.alcance", s: "dock", g: "Dock", tipo: "deslizador", def: 45, min: 20, max: 100, paso: 5, unidad: " px", t: "Ancho de la ola",
+          a: "Cuántos iconos vecinos crecen a la vez.", p: "ola zoom" },
+        { id: "dock.esperaOcultar", s: "dock", g: "Dock", tipo: "deslizador", def: 400, min: 0, max: 2000, paso: 50, unidad: " ms", cero: "Al instante",
+          t: "Esperar antes de esconderse", p: "ocultar auto tiempo" },
+        { id: "dock.velo", s: "dock", g: "Dock", tipo: "interruptor", def: true, t: "Oscurecer la pantalla al mostrarlo", p: "velo sombra fondo oscuro" },
+        { id: "escritorio.iconos", s: "dock", g: "Escritorio", tipo: "interruptor", def: true, t: "Mostrar los archivos del escritorio",
+          a: "Iconos y grupos de la carpeta Desktop. Ocultos conservan su sitio y se ven al personalizar.", p: "iconos desktop archivos carpeta" },
+        { id: "escritorio.blur", s: "dock", g: "Escritorio", tipo: "interruptor", def: true, t: "Vidrio esmerilado en los widgets",
+          a: "Difumina el fondo detrás de las tarjetas. Con fondo de vídeo gasta algo más de GPU.", p: "blur desenfoque tarjetas widgets" },
 
         // ---------- Barra y píldoras ----------
         { id: "barra.islaIzq", s: "barra", g: "Islas", tipo: "interruptor", def: true, t: "Isla de workspaces", a: "Workspaces y ventana activa, a la izquierda.", p: "izquierda" },

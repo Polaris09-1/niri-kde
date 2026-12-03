@@ -15,11 +15,26 @@ Scope {
         function onReloadCompleted() { Quickshell.inhibitReloadPopup() }
     }
 
-    // ===== Ajustes (cámbialos a tu gusto) =====
-    property int base: 26          // tamaño del icono en reposo (px)
-    property int separacion: 8    // espacio entre iconos (px)
-    property real aumento: 0.9     // cuánto crece el icono bajo el mouse (0.9 = +90%)
-    property real alcance: 45      // qué tan ancha es la "ola" (px)
+    // ===== Ajustes =====
+    // Los cambia la app de Ajustes (Dock y escritorio) en ~/.config/quickshell/ajustes/ajustes.json, que se lee
+    // en vivo. Ahí solo está lo que difiere de fábrica: los valores de fábrica son los segundos de cada opc()
+    // (y "def" en ajustes/Catalogo.qml: cambiar ambos).
+    property var conf: ({})
+    function opc(clave, fabrica) { var v = root.conf[clave]; return v !== undefined && v !== null ? v : fabrica }
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/quickshell/ajustes/ajustes.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { var d = JSON.parse(text()); root.conf = d && typeof d === "object" ? d : {} } catch (e) {} }
+        onLoadFailed: root.conf = {}
+    }
+    readonly property int base: Math.max(16, Math.min(64, root.opc("dock.tamano", 26)))           // icono en reposo (px)
+    readonly property int separacion: Math.max(0, Math.min(32, root.opc("dock.separacion", 8)))   // entre iconos (px)
+    readonly property real aumento: Math.max(0, Math.min(2, root.opc("dock.aumento", 90) / 100))  // crece bajo el mouse (0,9 = +90 %)
+    readonly property real alcance: Math.max(10, root.opc("dock.alcance", 45))                    // ancho de la "ola" (px)
+    readonly property int esperaOcultar: Math.max(0, root.opc("dock.esperaOcultar", 400))         // ms tras salir del dock
+    readonly property bool velo: root.opc("dock.velo", true)                                      // oscurecer la pantalla al mostrarlo
 
     property string terminal: "alacritty"
 
@@ -337,7 +352,7 @@ Scope {
             // Espera un poco antes de esconder
             Timer {
                 id: ocultar
-                interval: 400
+                interval: root.esperaOcultar
                 onTriggered: {
                     mon.cerrarMenu()
                     mon.mostrar = false
@@ -363,7 +378,7 @@ Scope {
                 Rectangle {
                     anchors.fill: parent
                     color: "black"
-                    opacity: mon.mostrar ? 0.35 : 0
+                    opacity: mon.mostrar && root.velo ? 0.35 : 0
                     Behavior on opacity { NumberAnimation { duration: 300 } }
                 }
             }
@@ -398,7 +413,7 @@ Scope {
                 anchors.bottom: true
                 implicitWidth: root.anchoReposo + 400
                 // Más alto mientras el menú está abierto, para que quepa sobre el icono
-                implicitHeight: mon.menu ? 300 : 140
+                implicitHeight: mon.menu ? 300 : Math.max(140, root.base * (1 + root.aumento) + 40)
                 exclusiveZone: 0
                 color: "transparent"
                 WlrLayershell.layer: WlrLayer.Overlay
@@ -554,7 +569,7 @@ Scope {
                                     required property int index
 
                                     property real zoom: mon.zoomPara(ic.index)
-                                    property real cerca: (zoom - 1) / root.aumento   // 0 = lejos, 1 = encima
+                                    property real cerca: root.aumento > 0 ? (zoom - 1) / root.aumento : 0   // 0 = lejos, 1 = encima
 
                                     width: root.base * zoom
                                     height: root.base * (1 + root.aumento)

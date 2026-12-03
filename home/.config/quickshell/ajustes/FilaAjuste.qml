@@ -51,7 +51,9 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
-        width: f.op.tipo === "interruptor" ? 46 : f.op.tipo === "deslizador" ? 270 : f.op.tipo === "texto" ? 210 : 260
+        // "elegir" mide lo que sus chips (con 4 opciones no caben en 260 y tapaban el texto)
+        width: f.op.tipo === "interruptor" ? 46 : f.op.tipo === "deslizador" ? 270 : f.op.tipo === "texto" ? 210
+            : f.op.tipo === "elegir" ? Math.min(chips.implicitWidth, f.width * 0.62) : 260
         height: f.op.tipo === "interruptor" ? 26 : f.op.tipo === "elegir" ? chips.implicitHeight : f.op.tipo === "texto" ? 34 : 24
 
         Interruptor {

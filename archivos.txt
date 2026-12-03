@@ -29,6 +29,9 @@
 .local/bin/ajustes-respaldo.sh
 .local/bin/ajustes-pantalla.sh
 .local/bin/ajustes-monitor-aviso.sh
+.local/bin/ajustes-cursor.sh
+.local/bin/colores-matugen.sh
+.local/bin/colores-aplicar.sh
 .local/bin/espejo.sh
 .local/bin/grabar.sh
 .local/bin/galeria-abrir.sh

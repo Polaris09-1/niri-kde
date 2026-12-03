@@ -14,3 +14,14 @@ input {
     mouse {
     }
 }
+
+layout {
+    shadow {
+        on
+        softness 32
+        spread 2
+        offset x=0 y=8
+        color "#00000080"
+        inactive-color "#00000045"
+    }
+}

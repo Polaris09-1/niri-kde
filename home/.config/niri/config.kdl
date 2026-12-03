@@ -217,7 +217,7 @@ layout {
         // Uncomment the next line to enable shadows.
         // Sombras encendidas el 2026-11-01 (punto 4). Las esquinas de 12 px de la
         // window-rule de abajo hacen que la sombra siga la forma redondeada.
-        on
+        // on: lo pone ajustes.kdl (Ajustes → Apariencia → Sombra). Un "on" aquí no se podría apagar desde el include.
 
         // By default, the shadow draws only around its window, and not behind it.
         // Uncomment this setting to make the shadow draw behind its window.

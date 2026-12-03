@@ -355,8 +355,8 @@ Scope {
     Process {
         id: pMatugen
         property string ruta: ""
-        command: ["matugen", "image", root.imagenDe(ruta), "--dry-run", "--json", "hex",
-                  "--source-color-index", "0", "-t", "scheme-fidelity"]
+        // Con el esquema, modo y contraste de Ajustes → Apariencia (los mismos que usará wallpaper.sh)
+        command: [Quickshell.env("HOME") + "/.local/bin/colores-matugen.sh", root.imagenDe(ruta), "--dry-run", "--json", "hex"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

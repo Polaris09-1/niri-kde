@@ -93,7 +93,20 @@ Scope {
     }
     property bool catalogoAbierto: false
     property bool escribiendo: false        // un campo fuera del modo edición necesita el teclado
-    property bool usarBlur: true            // desenfoque real de niri detrás de las tarjetas
+    // Ajustes → Dock y escritorio (ajustes.json, en vivo; solo lo que difiere de fábrica)
+    property var conf: ({})
+    function opc(clave, fabrica) { var v = root.conf[clave]; return v !== undefined && v !== null ? v : fabrica }
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/quickshell/ajustes/ajustes.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { var d = JSON.parse(text()); root.conf = d && typeof d === "object" ? d : {} } catch (e) {} }
+        onLoadFailed: root.conf = {}
+    }
+    property bool usarBlur: root.opc("escritorio.blur", true)   // desenfoque real de niri detrás de las tarjetas (IPC blur lo fuerza)
+    // Iconos y grupos ocultos fuera de la edición: siguen en su sitio (ocupan su hueco) y se ven al personalizar
+    readonly property bool verIconos: root.opc("escritorio.iconos", true)
     property var regionesBlur: []
     property string pestana: "apps"         // pestaña de "+ Añadir": apps | widgets
     property string filtroApps: ""

@@ -34,6 +34,18 @@ QtObject {
 
     readonly property var opciones: [
         // ---------- Teclado, mouse y touchpad ----------
+        // Luz del teclado: la pinta SeccionEntrada.qml ("propia": fuera de los grupos generados); efectosFuera → teclado-rgb.py.
+        // Valores de fábrica también en FABRICA de ~/.local/bin/teclado-rgb.py.
+        { id: "teclado.luz.modo", s: "entrada", g: "Luz del teclado", tipo: "elegir", def: "fondo", propia: true, t: "Color de la luz",
+          lista: [{ v: "fondo", t: "Seguir el fondo" }, { v: "fijo", t: "Color fijo" }, { v: "apagada", t: "Apagada" }],
+          p: "rgb retroiluminacion teclas aura led color fondo matugen apagar" },
+        { id: "teclado.luz.color", s: "entrada", g: "Luz del teclado", tipo: "libre", def: "#ff5ad2", propia: true, t: "Color fijo del teclado",
+          p: "rgb retroiluminacion teclas led color" },
+        { id: "teclado.luz.efecto", s: "entrada", g: "Luz del teclado", tipo: "elegir", def: "fijo", propia: true, t: "Efecto",
+          lista: [{ v: "fijo", t: "Fija" }, { v: "respirar", t: "Respiración" }], p: "rgb respirar breathing animacion teclado luz" },
+        { id: "teclado.luz.velocidad", s: "entrada", g: "Luz del teclado", tipo: "elegir", def: 1, propia: true, t: "Velocidad",
+          lista: [{ v: 0, t: "Lenta" }, { v: 1, t: "Normal" }, { v: 2, t: "Rápida" }], p: "rgb respirar teclado luz" },
+        { id: "teclado.luz.brillo", s: "entrada", tipo: "libre", t: "Brillo del teclado", p: "rgb retroiluminacion teclas luz intensidad" },
         { id: "niri.kb.layout", s: "entrada", g: "Teclado", tipo: "texto", def: "", t: "Distribución",
           a: "Una o varias separadas por coma: us, latam, es. Vacío = la del sistema.", ejemplo: "del sistema",
           p: "idioma layout xkb teclado español latino" },

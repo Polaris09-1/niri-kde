@@ -1,0 +1,4 @@
+# Ajustes → Teclado → Luz del teclado (niri-kde): deja que @USUARIO@ cambie el color del teclado RGB de los
+# portátiles ASUS (driver asus-wmi) sin contraseña. Solo cambia el dueño de kbd_rgb_mode (escritura, 0200);
+# el brillo ya lo da UPower sin esta regla. Quitarla: sudo rm /etc/udev/rules.d/90-teclado-rgb.rules
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="asus::kbd_backlight", TEST=="kbd_rgb_mode", RUN+="/usr/bin/chown @USUARIO@ /sys%p/kbd_rgb_mode"

@@ -176,6 +176,7 @@ ShellRoot {
     // Se lanzan aparte (execDetached) para que sigan aunque se cierre la app.
     readonly property string bin: Quickshell.env("HOME") + "/.local/bin/"
     property bool coloresAplicando: false
+    signal luzCambiada()             // SeccionEntrada vuelve a leer el brillo (salir de "Apagada" lo devuelve)
     function efectosFuera(paso) {
         var claves = paso.antes.map(a => a.clave)
         var e = paso.estado
@@ -191,6 +192,13 @@ ShellRoot {
             var term = {}
             root.opciones.filter(o => o.s === "terminal" && o.def !== undefined).forEach(o => term[o.id] = v(o.id))
             Quickshell.execDetached([root.bin + "ajustes-terminal.py", "aplicar", JSON.stringify(term)])
+        }
+        // Luz del teclado: igual que la terminal, con el estado nuevo
+        if (claves.some(k => k.indexOf("teclado.luz.") === 0)) {
+            var luz = {}
+            root.opciones.filter(o => o.id.indexOf("teclado.luz.") === 0 && o.def !== undefined).forEach(o => luz[o.id] = v(o.id))
+            Quickshell.execDetached([root.bin + "teclado-rgb.py", "aplicar", JSON.stringify(luz)])
+            luzCambiada()
         }
         if (claves.indexOf("niri.ap.cursor") >= 0 || claves.indexOf("niri.ap.cursorTam") >= 0)
             Quickshell.execDetached([root.bin + "ajustes-cursor.sh", v("niri.ap.cursor") === "Adwaita" ? "-" : v("niri.ap.cursor"),
@@ -909,7 +917,7 @@ ShellRoot {
                 readonly property var sec: root.secciones.find(s => s.id === root.seccion) || null
                 readonly property var grupos: {
                     var l = []
-                    root.opciones.filter(o => o.s === root.seccion && o.tipo !== "libre").forEach(o => {
+                    root.opciones.filter(o => o.s === root.seccion && o.tipo !== "libre" && !o.propia).forEach(o => {
                         var g = l.find(x => x.g === o.g)
                         if (!g) { g = { g: o.g, ops: [] }; l.push(g) }
                         g.ops.push(o)
@@ -1054,7 +1062,7 @@ ShellRoot {
 
                         // Parte con pantalla propia
                         Loader {
-                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock", "atajos", "apps", "terminal", "fecha", "acerca"].indexOf(root.seccion) >= 0
+                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock", "atajos", "apps", "terminal", "fecha", "acerca", "entrada"].indexOf(root.seccion) >= 0
                             visible: active
                             width: parent.width
                             sourceComponent: root.seccion === "sonido" ? compSonido : root.seccion === "pantalla" ? compPantalla
@@ -1062,8 +1070,9 @@ ShellRoot {
                                 : root.seccion === "apariencia" ? compApariencia : root.seccion === "dock" ? compDock
                                 : root.seccion === "atajos" ? compAtajos : root.seccion === "apps" ? compApps
                                 : root.seccion === "terminal" ? compTerminal : root.seccion === "fecha" ? compFecha
-                                : root.seccion === "acerca" ? compAcerca : null
+                                : root.seccion === "acerca" ? compAcerca : root.seccion === "entrada" ? compEntrada : null
                         }
+                        Component { id: compEntrada; SeccionEntrada { raiz: root } }
                         Component { id: compApariencia; SeccionApariencia { raiz: root } }
                         Component { id: compDock; SeccionDock { raiz: root } }
                         Component { id: compAtajos; SeccionAtajos { raiz: root } }

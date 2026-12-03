@@ -73,3 +73,7 @@ PY
     dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 || true
 fi
 echo "modo=$modo tema=$tema_gtk iconos=$iconos"
+
+# 4) Luz del teclado RGB (Ajustes → Teclado): sigue el color principal si así está elegido.
+#    Aquí porque esto corre al iniciar sesión (wallpaper.sh) y en cada cambio de colores. Registro aparte.
+[ -x "$HOME/.local/bin/teclado-rgb.py" ] && "$HOME/.local/bin/teclado-rgb.py" aplicar || true

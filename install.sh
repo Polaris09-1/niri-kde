@@ -5,12 +5,13 @@
 #   ./install.sh --simular     muestra lo que haría, sin cambiar nada
 #   ./install.sh --sin-paquetes   no ejecuta pacman
 #   ./install.sh --sin-sddm       no toca el tema de la pantalla de inicio de sesión
-#   ./install.sh --si             no pregunta (responde "sí" a todo, salvo la regla de polkit)
+#   ./install.sh --si             no pregunta (responde "sí" a todo, salvo las reglas de polkit y udev)
 #   ./install.sh --sin-polkit     no ofrece la regla de polkit de Ajustes → Fecha y hora
+#   ./install.sh --sin-udev       no ofrece la regla udev de la luz del teclado RGB (portátiles ASUS)
 #
 # Antes de sobrescribir cualquier archivo existente lo copia a
 #   ~/respaldos-limpieza/<fecha>-niri-kde-install/   (con la misma ruta relativa a $HOME).
-# Solo usa sudo para pacman, /usr/share/sddm, /etc/sddm.conf.d y (si aceptas) /etc/polkit-1/rules.d.
+# Solo usa sudo para pacman, /usr/share/sddm, /etc/sddm.conf.d y (si aceptas) /etc/polkit-1/rules.d y /etc/udev/rules.d.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +19,7 @@ ORIGEN="$REPO/home"
 FECHA="$(date +%F-%H%M%S)"
 RESPALDO="$HOME/respaldos-limpieza/$FECHA-niri-kde-install"
 
-SIMULAR=no; PAQUETES=si; SDDM=si; PREGUNTAR=si; POLKIT=si
+SIMULAR=no; PAQUETES=si; SDDM=si; PREGUNTAR=si; POLKIT=si; UDEV=si
 for a in "$@"; do
     case "$a" in
         --simular) SIMULAR=si ;;
@@ -26,6 +27,7 @@ for a in "$@"; do
         --sin-sddm) SDDM=no ;;
         --si) PREGUNTAR=no ;;
         --sin-polkit) POLKIT=no ;;
+        --sin-udev) UDEV=no ;;
         -h|--help|--ayuda) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Opción desconocida: $a (usa --ayuda)"; exit 2 ;;
     esac
@@ -208,8 +210,39 @@ else
 fi
 echo
 
-# ---------- 5) Qué falta ----------
-azul "5) Últimos pasos (hazlos tú)"
+# ---------- 5) Regla udev de la luz del teclado (opcional) ----------
+LED=/sys/class/leds/asus::kbd_backlight
+if [ "$UDEV" = no ]; then
+    azul "5) Regla udev del teclado RGB: omitida (--sin-udev)"
+elif [ ! -e "$LED/kbd_rgb_mode" ]; then
+    azul "5) Regla udev del teclado RGB: omitida (este equipo no tiene $LED/kbd_rgb_mode)"
+else
+    azul "5) Color del teclado sin contraseña (opcional, regla udev)"
+    echo "   Ajustes → Teclado podría cambiar el color del teclado RGB (seguir el fondo, color fijo, respiración)."
+    echo "   La regla solo hace a tu usuario ($USER) dueño de $LED/kbd_rgb_mode. El brillo funciona sin ella."
+    REGLA_UDEV=/etc/udev/rules.d/90-teclado-rgb.rules
+    if ! [[ "$USER" =~ ^[a-z_][a-z0-9_-]*\$?$ ]]; then
+        aviso "   Tu nombre de usuario ($USER) tiene caracteres raros: no instalo la regla."
+    elif confirmar_no "   ¿Instalar la regla en $REGLA_UDEV (necesita sudo)?"; then
+        TMP="$(mktemp)"
+        sed "s/@USUARIO@/$USER/g" "$REPO/udev/90-teclado-rgb.rules.in" > "$TMP"
+        if [ "$SIMULAR" != si ] && [ -f "$REGLA_UDEV" ]; then
+            mkdir -p "$RESPALDO/etc-udev-rules.d"
+            cp "$REGLA_UDEV" "$RESPALDO/etc-udev-rules.d/90-teclado-rgb.rules"
+        fi
+        hacer sudo install -m 644 -o root -g root "$TMP" "$REGLA_UDEV"
+        rm -f "$TMP"
+        hacer sudo udevadm control --reload
+        hacer sudo udevadm trigger --action=add "$LED"
+        echo "   Quitarla: sudo rm $REGLA_UDEV"
+    else
+        aviso "   Regla omitida: Ajustes solo podrá cambiar el brillo del teclado, no el color."
+    fi
+fi
+echo
+
+# ---------- 6) Qué falta ----------
+azul "6) Últimos pasos (hazlos tú)"
 cat <<EOF
    • Servicios (si aún no están activos):
        sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon

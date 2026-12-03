@@ -52,6 +52,7 @@ Además:
 - **Pantalla completa como en macOS**: al poner una ventana a pantalla completa (F11, la F de YouTube o <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>) la barra sube y deja todo el espacio a la ventana; baja encima al acercar el mouse al borde de arriba (con sus paneles) y el dock aparece desde el borde de abajo. Mientras dura, los avisos normales van directo al historial; los urgentes, el OSD, el portapapeles y el bloqueo siguen saliendo encima. Se detecta por monitor con el `event-stream` de niri.
 - **Energía**: modos Ahorro / Equilibrado / Rendimiento (power-profiles-daemon) en el panel; **luz nocturna** con wlsunset que se enciende sola al ponerse el sol (o siempre), con su calidez ajustable y vista previa; **límite de carga al 80 %** con UPower (sin sudo ni contraseña: polkit lo permite al usuario de la sesión), con la salud de la batería. Pon tu latitud/longitud en `~/.config/quickshell/hola/luz-nocturna.json` (en el repo vienen en 0,0).
 - **Terminal**: prompt de [starship](https://starship.rs) en píldoras redondeadas como la barra y [fastfetch](https://github.com/fastfetch-cli/fastfetch) en español, los dos con los colores del fondo (plantillas de matugen). fastfetch sale solo en la primera terminal que abras tú en la sesión con <kbd>Super</kbd>+<kbd>T</kbd>, el cajón o el dock (luego, escribiendo `fastfetch`); nunca por SSH, dentro de herramientas como Claude Code o VS Code, ni en terminales abiertas desde otras apps. No muestra usuario, equipo ni IP. Alacritty usa JetBrainsMono Nerd Font. `install.sh` añade una línea a `~/.bashrc` que carga `~/.config/bash/escritorio.sh`.
+- **Luz del teclado RGB** (portátiles ASUS con `asus-wmi`, una zona; probado en un TUF A15 FA507NU): en Ajustes → Teclado, mouse y touchpad eliges **Seguir el fondo** (el color principal de matugen, más vivo para que se vea en los LED), **Color fijo** o **Apagada**, efecto fijo o respiración y el brillo, con vista previa. `~/.local/bin/teclado-rgb.py` lo aplica al iniciar sesión y con cada cambio de colores; nunca guarda en la BIOS. Para cambiar el color hace falta la regla udev opcional de `install.sh` (paso 5); el brillo funciona sin ella.
 - **niri**: animaciones propias sin rebote (abrir/cerrar con shader), sombras y borde con los colores del fondo.
 - **Modo infinito**: la navegación da la vuelta al llegar al extremo. <kbd>Super</kbd>+<kbd>U</kbd> / <kbd>I</kbd> y <kbd>Super</kbd>+rueda recorren los workspaces en ciclo, con el workspace vacío del final (donde se ve el escritorio) como una parada más; si no hay ventanas, no hacen nada. <kbd>Super</kbd>+<kbd>←</kbd> <kbd>→</kbd> recorre las columnas y <kbd>Super</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> las ventanas de la columna. Con el touchpad, <kbd>Super</kbd> + dos dedos. **Límite de niri**: dentro de <kbd>Super</kbd>+<kbd>O</kbd> solo da la vuelta con <kbd>Super</kbd> pulsado, y los gestos de tres dedos no dan la vuelta en ningún caso.
 - **matugen**: plantillas para Quickshell, niri, alacritty, fuzzel, swaylock, GTK 3/4 (adw-gtk3), Qt (qt5ct/qt6ct), KDE (`kdeglobals`) y SDDM.
@@ -75,8 +76,9 @@ cd niri-kde
 2. Copia los archivos de [`archivos.txt`](archivos.txt) a tu `$HOME`. **Antes de sobrescribir cualquier archivo lo respalda** en `~/respaldos-limpieza/<fecha>-niri-kde-install/`. Adapta las rutas y el nombre del saludo a tu usuario.
 3. Instala el tema SDDM: clona sddm-astronaut en la versión probada, aplica el parche y lo elige en `/etc/sddm.conf.d/theme.conf` (respalda el anterior).
 4. **Opcional** (pregunta, y por defecto no): instala [`polkit/49-ajustes-fecha.rules.in`](polkit/49-ajustes-fecha.rules.in) en `/etc/polkit-1/rules.d/` con tu nombre de usuario, para que Ajustes cambie la zona horaria y la hora automática sin pedir la contraseña (solo tu usuario, desde tu sesión local; la hora a mano la sigue pidiendo). Quitarla: `sudo rm /etc/polkit-1/rules.d/49-ajustes-fecha.rules`.
+5. **Opcional** (pregunta, y por defecto no; solo si el equipo tiene `/sys/class/leds/asus::kbd_backlight/kbd_rgb_mode`): instala [`udev/90-teclado-rgb.rules.in`](udev/90-teclado-rgb.rules.in) en `/etc/udev/rules.d/` con tu nombre de usuario, que te hace dueño de ese archivo para que Ajustes cambie el color del teclado sin contraseña. Quitarla: `sudo rm /etc/udev/rules.d/90-teclado-rgb.rules` (vale desde el siguiente arranque).
 
-Opciones: `--sin-paquetes`, `--sin-sddm`, `--sin-polkit`, `--si` (no preguntar; la regla de polkit no la instala), `--ayuda`.
+Opciones: `--sin-paquetes`, `--sin-sddm`, `--sin-polkit`, `--sin-udev`, `--si` (no preguntar; las reglas de polkit y udev no las instala), `--ayuda`.
 No lo ejecutes con `sudo`: el script pide la contraseña solo cuando la necesita.
 
 Después:
@@ -168,6 +170,7 @@ niri-kde/
 │   └── .local/{bin,share/{applications,dbus-1/services}}
 ├── sddm/                   parche del tema sddm-astronaut, tema niri-matugen y theme.conf
 ├── polkit/                 regla opcional: zona horaria y hora automática sin contraseña
+├── udev/                   regla opcional: color del teclado RGB (ASUS) sin contraseña
 └── capturas/
 ```
 

@@ -990,6 +990,8 @@ Scope {
     Process {
         id: pWifi
         command: ["sh", "-c", "nmcli -t -f ACTIVE,SSID,SIGNAL dev wifi list --rescan no | grep '^yes'"]
+        // nmcli traduce incluso con -t ("sí" en vez de "yes" con el sistema en español): siempre sin traducir
+        environment: ({ LC_ALL: "C.UTF-8" })
         stdout: StdioCollector {
             onStreamFinished: {
                 var s = text.trim()

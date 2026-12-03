@@ -143,16 +143,19 @@ Item {
         w.tipoMensaje = tipo
     }
 
-    // Traduce los errores de nmcli a algo entendible
-    function traducir(t) {
+    // Traduce los errores de nmcli (en inglés: los procesos llevan LC_ALL=C.UTF-8) a algo entendible.
+    // general: el comienzo si no se reconoce (Ajustes → Red la usa con el suyo)
+    function traducir(t, general) {
+        var inicio = general || "No se pudo conectar"
         if (/psk.*invalid|invalid.*psk|property is invalid/i.test(t)) return "La contraseña debe tener entre 8 y 63 caracteres"
         if (/secrets were required|no secrets|not provided|authentication|4-way|wrong password|802-11-wireless-security/i.test(t)) return "Contraseña incorrecta"
         if (/no network with ssid/i.test(t)) return "La red ya no está al alcance"
+        if (/unknown connection/i.test(t)) return "Esa red ya no está guardada"
         if (/timeout|timed out/i.test(t)) return "Tardó demasiado en responder. Acércate al router e inténtalo otra vez"
         if (/not authorized|insufficient privileges|permission/i.test(t)) return "No tienes permiso para cambiar la red"
         if (/radio|disabled|unavailable|not available/i.test(t)) return "El Wi-Fi está apagado o no está disponible"
         var m = t.match(/Error:\s*(.+)/)
-        return m ? "No se pudo conectar: " + m[1].trim() : "No se pudo conectar"
+        return m ? inicio + ": " + m[1].trim() : inicio
     }
 
     // ===== Acciones =====
@@ -220,6 +223,7 @@ Item {
     // ===== Procesos =====
     Process {
         id: pRadio
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         command: ["nmcli", "radio", "wifi"]
         stdout: StdioCollector {
             onStreamFinished: w.encendido = text.trim() === "enabled"
@@ -228,6 +232,7 @@ Item {
 
     Process {
         id: pRadioCambiar
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         onExited: {
             w.cambiandoRadio = false
             pRadio.running = true
@@ -243,6 +248,7 @@ Item {
 
     Process {
         id: pLista
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         property bool rescan: false
         command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", rescan ? "yes" : "auto"]
         stdout: StdioCollector {
@@ -253,6 +259,7 @@ Item {
 
     Process {
         id: pGuardadas
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         command: ["sh", "-c", "nmcli -t -f UUID,TYPE connection show | while IFS=: read -r u t; do [ \"$t\" = 802-11-wireless ] && printf '%s\\t%s\\n' \"$u\" \"$(nmcli -g 802-11-wireless.ssid connection show uuid \"$u\")\"; done"]
         stdout: StdioCollector {
             onStreamFinished: w.procesarGuardadas(text)
@@ -261,16 +268,19 @@ Item {
 
     Process {
         id: pBorrar
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         onExited: pGuardadas.running = true
     }
 
     Process {
         id: pAccion
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         onExited: { w.refrescar(false); w.s.refrescarWifi() }
     }
 
     Process {
         id: pConectar
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         property string clave: ""
         property bool conClave: false
         property int codigo: 0

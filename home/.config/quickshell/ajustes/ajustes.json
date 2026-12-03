@@ -2,5 +2,6 @@
   "niri.kb.delay": 520,
   "niri.tp.speed": 0.4,
   "niri.tp.scroll": 1.5,
-  "niri.kb.numlock": false
+  "niri.kb.numlock": false,
+  "teclado.luz.velocidad": 0
 }

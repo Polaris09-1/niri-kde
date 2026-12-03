@@ -130,6 +130,8 @@ ShellRoot {
     Process {
         id: pWifi
         command: ["sh", "-c", "nmcli -t -f ACTIVE,SIGNAL dev wifi list --rescan no | grep '^yes' | head -1"]
+        // nmcli traduce incluso con -t ("sí" en vez de "yes" con el sistema en español): siempre sin traducir
+        environment: ({ LC_ALL: "C.UTF-8" })
         stdout: StdioCollector {
             onStreamFinished: {
                 var c = this.text.trim().split(":")

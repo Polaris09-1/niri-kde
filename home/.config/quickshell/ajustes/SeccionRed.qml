@@ -28,6 +28,7 @@ Column {
         raiz: c.raiz
         opId: "red.wifi"
         PaginaWifi {
+            id: paginaWifi
             width: parent.width
             s: c.raiz
             tema: c.raiz.tema
@@ -42,6 +43,7 @@ Column {
     property bool verDetalles: false
     Process {
         id: pDisp
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]
         running: true
         stdout: StdioCollector {
@@ -57,6 +59,7 @@ Column {
     }
     Process {
         id: pDetalles
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         property string dev: ""
         stdout: StdioCollector {
             onStreamFinished: {
@@ -141,6 +144,7 @@ Column {
     Timer { id: finConfirmar; interval: 4000; onTriggered: c.confirmarOlvidar = "" }
     Process {
         id: pGuardadas
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         command: ["nmcli", "-t", "-f", "NAME,UUID,TYPE,AUTOCONNECT", "connection", "show"]
         running: true
         stdout: StdioCollector {
@@ -159,11 +163,13 @@ Column {
     // Comandos de NetworkManager con su error en lenguaje claro
     Process {
         id: pAccion
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         property string errorTexto: ""
         stderr: StdioCollector { onStreamFinished: pAccion.errorTexto = text }
         onExited: code => {
             Qt.callLater(() => {
-                if (code !== 0) c.raiz.avisar("NetworkManager no lo aceptó: " + (pAccion.errorTexto.trim() || ("error " + code)), true)
+                if (code !== 0) c.raiz.avisar(pAccion.errorTexto.trim() ? paginaWifi.traducir(pAccion.errorTexto, "NetworkManager no lo aceptó")
+                                                                   : "NetworkManager no lo aceptó: error " + code, true)
                 pGuardadas.running = true
             })
         }
@@ -224,6 +230,7 @@ Column {
     // ===== Red oculta =====
     Process {
         id: pOculta
+        environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         property string clave: ""
         property string salidaTexto: ""
         stdinEnabled: true
@@ -234,7 +241,7 @@ Column {
             pOculta.stdinEnabled = true
             Qt.callLater(() => {
                 if (code === 0) c.raiz.avisar("Conectado a la red oculta.", false)
-                else c.raiz.avisar("No se pudo conectar a la red oculta: " + (errOculta.text.trim() || pOculta.salidaTexto.trim() || ("error " + code)), true)
+                else c.raiz.avisar(paginaWifi.traducir(errOculta.text + "\n" + pOculta.salidaTexto, "No se pudo conectar a la red oculta"), true)
                 pGuardadas.running = true
                 pDisp.running = true
             })

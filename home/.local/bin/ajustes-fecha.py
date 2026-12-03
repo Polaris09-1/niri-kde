@@ -37,8 +37,38 @@ ENLACE = os.path.join(HOME, ".config/environment.d/50-idioma.conf")
 PREPARAR = ["es_EC.UTF-8", "es_ES.UTF-8", "es_MX.UTF-8", "en_US.UTF-8", "en_GB.UTF-8", "pt_BR.UTF-8"]
 
 
+# Los comandos se ejecutan sin traducir: este archivo (y Ajustes) leen su salida y sus errores en inglés.
+# Con el sistema en español timedatectl diría "Acceso denegado" y no se reconocería. Lo que ve el usuario
+# lo traduce errores_es(). Solo para los hijos: el idioma de este proceso no cambia.
+SIN_TRADUCIR = dict(os.environ, LC_ALL="C.UTF-8")
+
+
 def correr(args, **kw):
-    return subprocess.run(args, capture_output=True, text=True, **kw)
+    return subprocess.run(args, capture_output=True, text=True, env=SIN_TRADUCIR, **kw)
+
+
+# Errores de timedatectl en español. Los de permiso se dejan tal cual: Ajustes los reconoce
+# ("access denied", "not authorized"…) y dice "no se escribió la contraseña".
+def errores_es(t):
+    if re.search(r"access denied|not authorized|authentication|dismissed", t, re.I):
+        return t
+    if re.search(r"automatic time synchronization is enabled", t, re.I):
+        return "Apaga primero la hora automática."
+    if re.search(r"invalid or not installed time zone", t, re.I):
+        return "Esa zona horaria no está instalada."
+    if re.search(r"ntp not supported", t, re.I):
+        return "Este equipo no tiene el servicio de hora automática (systemd-timesyncd)."
+    m = re.search(r"failed to [^:]+:\s*(.+)", t, re.I)
+    return "El sistema no aceptó el cambio (%s)." % (m.group(1).strip() if m else t.strip() or "sin detalle")
+
+
+def sistema(args):
+    """Ejecuta un timedatectl que cambia algo; si falla, su error en español por stderr (Ajustes lee la última línea)."""
+    r = subprocess.run(args, capture_output=True, text=True, env=SIN_TRADUCIR)
+    if r.returncode != 0:
+        print(errores_es((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else ""),
+              file=sys.stderr)
+    return r.returncode
 
 
 def timedate():
@@ -205,7 +235,7 @@ def idioma(idioma_, formatos, simular_en=None):
             env = dict(os.environ, RAIZ=simular_en, SIMULAR="1")
             r = subprocess.run(["sh", "-c", SCRIPT_ROOT, "sh"] + lista, env=env)
         else:
-            r = subprocess.run(["pkexec", "/bin/sh", "-c", SCRIPT_ROOT, "sh"] + lista)
+            r = subprocess.run(["pkexec", "/bin/sh", "-c", SCRIPT_ROOT, "sh"] + lista, env=SIN_TRADUCIR)
         if r.returncode != 0:
             sys.exit(r.returncode)
         if not simular_en:
@@ -240,9 +270,9 @@ def main():
     elif a[0] == "zona" and len(a) == 2:
         if a[1] not in lista_zonas():
             sys.exit("Zona horaria desconocida: %s" % a[1])
-        sys.exit(subprocess.run(["timedatectl", "set-timezone", a[1]]).returncode)
+        sys.exit(sistema(["timedatectl", "set-timezone", a[1]]))
     elif a[0] == "ntp" and len(a) == 2 and a[1] in ("si", "no"):
-        sys.exit(subprocess.run(["timedatectl", "set-ntp", "true" if a[1] == "si" else "false"]).returncode)
+        sys.exit(sistema(["timedatectl", "set-ntp", "true" if a[1] == "si" else "false"]))
     elif a[0] == "hora" and len(a) == 2:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?", a[1]):
             sys.exit("Escribe la fecha como AAAA-MM-DD HH:MM")
@@ -252,7 +282,7 @@ def main():
             sys.exit("Esa fecha no existe.")
         if timedate().get("NTP") == "yes":
             sys.exit("Apaga primero la hora automática.")
-        sys.exit(subprocess.run(["timedatectl", "set-time", a[1]]).returncode)
+        sys.exit(sistema(["timedatectl", "set-time", a[1]]))
     elif a[0] == "idioma" and len(a) == 3:
         idioma(a[1], a[2])
     elif a[0] == "idioma-sistema" and len(a) == 1:

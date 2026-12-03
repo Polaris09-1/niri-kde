@@ -186,6 +186,12 @@ ShellRoot {
             Quickshell.execDetached(["env", "COLORES_ESQUEMA=" + v("colores.esquema"), "COLORES_MODO=" + v("colores.modo"),
                                      "COLORES_CONTRASTE=" + v("colores.contraste"), root.bin + "colores-aplicar.sh"])
         }
+        // Terminal: se pasa el estado nuevo (ajustes.json puede no estar escrito aún); Alacritty recarga solo
+        if (claves.some(k => k.indexOf("terminal.") === 0)) {
+            var term = {}
+            root.opciones.filter(o => o.s === "terminal" && o.def !== undefined).forEach(o => term[o.id] = v(o.id))
+            Quickshell.execDetached([root.bin + "ajustes-terminal.py", "aplicar", JSON.stringify(term)])
+        }
         if (claves.indexOf("niri.ap.cursor") >= 0 || claves.indexOf("niri.ap.cursorTam") >= 0)
             Quickshell.execDetached([root.bin + "ajustes-cursor.sh", v("niri.ap.cursor") === "Adwaita" ? "-" : v("niri.ap.cursor"),
                                      String(v("niri.ap.cursorTam"))])
@@ -425,6 +431,42 @@ ShellRoot {
         })
     }
 
+    // ===== Fecha, hora e idioma: ajustes-fecha.py (timedated, contraseña con el módulo "permisos"; idioma por usuario, sin ella) =====
+    // correrFecha(args, titulo, antes): si sale bien y hay título, entra en el historial con "antes" (ext.zona…).
+    signal fechaCambiada(bool ok, string error)
+    property var colaFecha: []
+    property bool fechaOcupada: pFecha.running || root.colaFecha.length > 0
+    function correrFecha(args, titulo, antes) {
+        root.colaFecha = root.colaFecha.concat([{ args: args, titulo: titulo || "", antes: antes || null }])
+        if (!pFecha.running) root.siguienteFecha()
+    }
+    function siguienteFecha() {
+        if (root.colaFecha.length === 0) return
+        pFecha.trabajo = root.colaFecha[0]
+        root.colaFecha = root.colaFecha.slice(1)
+        pFecha.command = [root.bin + "ajustes-fecha.py"].concat(pFecha.trabajo.args)
+        pFecha.running = true
+    }
+    function motivoFecha(code, err) {
+        // Cancelar el diálogo de contraseña: timedatectl/localectl dicen "Access denied", pkexec sale con 126/127
+        if (code === 126 || code === 127 || /access denied|not authorized|dismissed|authentication/i.test(err))
+            return "no se escribió la contraseña"
+        return err || ("error " + code)
+    }
+    Process {
+        id: pFecha
+        property var trabajo: null
+        property string err: ""
+        stderr: StdioCollector { onStreamFinished: pFecha.err = text.trim().split("\n").slice(-1)[0] || "" }
+        onExited: code => Qt.callLater(() => {
+            var w = pFecha.trabajo
+            if (code === 0 && w.titulo) root.registrar(w.titulo, [w.antes])
+            else if (code !== 0) root.avisar("No se cambió: " + root.motivoFecha(code, pFecha.err), true)
+            root.fechaCambiada(code === 0, code === 0 ? "" : root.motivoFecha(code, pFecha.err))
+            root.siguienteFecha()
+        })
+    }
+
     // ===== Apps fijadas del dock (las guarda el dock en dock/fijadas.json y lo vigila) =====
     property var fijadas: []
     FileView {
@@ -447,6 +489,13 @@ ShellRoot {
         if (a.clave === "ext.fijadas") { root.ponerFijadas(a.antes); return }
         if (a.clave === "ext.mime") { root.correrApps(["restaurar", a.cat, typeof a.antes === "string" ? a.antes : "{}"]); return }
         if (a.clave === "ext.inicio") { root.correrApps(["inicio-poner", a.id, a.antes]); return }
+        if (a.clave === "ext.zona") { root.correrFecha(["zona", a.antes]); return }
+        if (a.clave === "ext.ntp") { root.correrFecha(["ntp", a.antes ? "si" : "no"]); return }
+        // Idioma por usuario: deshacer no pide contraseña. Sin archivo de usuario antes (usuario false) = el del sistema
+        if (a.clave === "ext.idioma") {
+            root.correrFecha(a.antes.usuario === false ? ["idioma-sistema"] : ["idioma", a.antes.idioma, a.antes.formatos])
+            return
+        }
         if (a.clave === "ext.espejo") root.ejecutar([root.scriptEspejo, "poner"].concat(a.antes ? [a.antes.origen, a.antes.destino] : ["-"]))
         else if (a.clave === "ext.brillo") root.ejecutar(["brightnessctl", "-q", "set", a.antes + "%"])
         else if (a.clave === "ext.luzModo") root.ejecutar(hola.concat(["luzNocturna", a.antes]))
@@ -1005,13 +1054,15 @@ ShellRoot {
 
                         // Parte con pantalla propia
                         Loader {
-                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock", "atajos", "apps"].indexOf(root.seccion) >= 0
+                            active: ["sonido", "pantalla", "energia", "red", "apariencia", "dock", "atajos", "apps", "terminal", "fecha", "acerca"].indexOf(root.seccion) >= 0
                             visible: active
                             width: parent.width
                             sourceComponent: root.seccion === "sonido" ? compSonido : root.seccion === "pantalla" ? compPantalla
                                 : root.seccion === "energia" ? compEnergia : root.seccion === "red" ? compRed
                                 : root.seccion === "apariencia" ? compApariencia : root.seccion === "dock" ? compDock
-                                : root.seccion === "atajos" ? compAtajos : root.seccion === "apps" ? compApps : null
+                                : root.seccion === "atajos" ? compAtajos : root.seccion === "apps" ? compApps
+                                : root.seccion === "terminal" ? compTerminal : root.seccion === "fecha" ? compFecha
+                                : root.seccion === "acerca" ? compAcerca : null
                         }
                         Component { id: compApariencia; SeccionApariencia { raiz: root } }
                         Component { id: compDock; SeccionDock { raiz: root } }
@@ -1021,6 +1072,9 @@ ShellRoot {
                         Component { id: compPantalla; SeccionPantalla { raiz: root } }
                         Component { id: compEnergia; SeccionEnergia { raiz: root } }
                         Component { id: compRed; SeccionRed { raiz: root } }
+                        Component { id: compTerminal; SeccionTerminal { raiz: root } }
+                        Component { id: compFecha; SeccionFecha { raiz: root } }
+                        Component { id: compAcerca; SeccionAcerca { raiz: root } }
 
                         // Sección generada desde el catálogo
                         Repeater {

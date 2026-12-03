@@ -1,16 +1,9 @@
+# Lo importado se carga en orden y este archivo al final: colores (matugen) → fábrica → Ajustes.
+# Fuente, tamaño, transparencia, márgenes, cursor e historial: base.toml (fábrica) y
+# ajustes.toml (lo que cambies en Ajustes → Terminal). No los pongas aquí: mandarían sobre Ajustes.
 [general]
-import = ["~/.config/alacritty/colors.toml"]
+import = ["~/.config/alacritty/colors.toml", "~/.config/alacritty/base.toml", "~/.config/alacritty/ajustes.toml"]
 live_config_reload = true
-
-# Nerd Font: iconos y bordes redondeados del prompt (starship) y de fastfetch
-[font]
-normal = { family = "JetBrainsMono Nerd Font", style = "Regular" }
-size = 11
-
-[window]
-opacity = 0.85
-padding = { x = 12, y = 10 }
-decorations = "None"
 
 [[keyboard.bindings]]
 key = "Return"

@@ -97,7 +97,12 @@ ShellRoot {
         "change the passphrase for an encrypted device": "cambiar la frase de paso de un dispositivo cifrado",
         "run a program as another user": "ejecutar un programa como otro usuario",
         "format a device": "formatear un dispositivo",
-        "unmount a filesystem mounted by another user": "desmontar un sistema de archivos montado por otro usuario"
+        "unmount a filesystem mounted by another user": "desmontar un sistema de archivos montado por otro usuario",
+        // Ajustes → Fecha, hora e idioma (systemd: timedated y localed)
+        "set the system locale": "cambiar el idioma del sistema",
+        "set the system time": "cambiar la hora del sistema",
+        "set the system timezone": "cambiar la zona horaria",
+        "control whether network time synchronization shall be enabled": "cambiar la hora automática por internet"
     })
     function traducir(m) {
         if (!m) return ""

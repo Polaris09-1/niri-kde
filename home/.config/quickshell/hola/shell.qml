@@ -101,7 +101,16 @@ Scope {
 
     SystemClock {
         id: reloj
-        precision: root.panel === "calendario" ? SystemClock.Seconds : SystemClock.Minutes
+        precision: root.panel === "calendario" || root.relojSegundos ? SystemClock.Seconds : SystemClock.Minutes
+    }
+    // Ajustes → Fecha, hora e idioma
+    readonly property bool hora12: root.opc("reloj.formato", "24") === "12"
+    readonly property bool relojSegundos: root.opc("reloj.segundos", false) === true
+    readonly property bool semanaEnLunes: root.opc("calendario.primerDia", "lunes") !== "domingo"
+    function hora(d, seg) {
+        if (!root.hora12) return Qt.formatDateTime(d, seg ? "hh:mm:ss" : "hh:mm")
+        var h = d.getHours()
+        return ((h + 11) % 12 + 1) + Qt.formatDateTime(d, seg ? ":mm:ss" : ":mm") + (h < 12 ? " a. m." : " p. m.")
     }
 
     // ===== Utilidades =====
@@ -1262,7 +1271,7 @@ Scope {
                                     id: botonReloj
                                     tema: barra.colores
                                     activo: barra.conPanel && root.panel === "calendario"
-                                    icono: Qt.formatDateTime(reloj.date, "hh:mm")
+                                    icono: root.hora(reloj.date, root.relojSegundos)
                                     texto: root.opc("barra.fecha", true) ? reloj.date.toLocaleDateString(Qt.locale("es_EC"), "ddd d MMM") : ""
                                     onClic: root.alternar("calendario", null, barra)
                                 }
@@ -2269,7 +2278,7 @@ Scope {
                         anchors.horizontalCenter: parent.horizontalCenter
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: Qt.formatDateTime(reloj.date, "hh:mm:ss")
+                            text: root.hora(reloj.date, true)
                             font.family: root.fuente
                             font.pixelSize: 34
                             font.bold: true
@@ -2315,16 +2324,16 @@ Scope {
                         }
                     }
 
-                    // Días (lunes primero)
+                    // Días (lunes o domingo primero, según Ajustes)
                     Grid {
                         id: rejilla
                         anchors.horizontalCenter: parent.horizontalCenter
                         columns: 7
                         spacing: 2
-                        property int inicio: (new Date(root.mesVista.getFullYear(), root.mesVista.getMonth(), 1).getDay() + 6) % 7
+                        property int inicio: (new Date(root.mesVista.getFullYear(), root.mesVista.getMonth(), 1).getDay() + (root.semanaEnLunes ? 6 : 0)) % 7
 
                         Repeater {
-                            model: ["L", "M", "X", "J", "V", "S", "D"]
+                            model: root.semanaEnLunes ? ["L", "M", "X", "J", "V", "S", "D"] : ["D", "L", "M", "X", "J", "V", "S"]
                             delegate: Text {
                                 required property var modelData
                                 width: 38

@@ -1,0 +1,12 @@
+// Ajustes → Fecha y hora: zona horaria y hora automática sin contraseña,
+// solo para @USUARIO@ y solo desde su sesión local activa (no por SSH ni desde otra sesión).
+// Poner la hora a mano (set-time) sigue pidiendo la contraseña.
+// La instala install.sh (paso opcional) en /etc/polkit-1/rules.d/49-ajustes-fecha.rules
+// cambiando @USUARIO@ por el usuario que instala. Quitarla: sudo rm /etc/polkit-1/rules.d/49-ajustes-fecha.rules
+polkit.addRule(function (action, subject) {
+    if ((action.id == "org.freedesktop.timedate1.set-timezone" ||
+         action.id == "org.freedesktop.timedate1.set-ntp") &&
+        subject.user == "@USUARIO@" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

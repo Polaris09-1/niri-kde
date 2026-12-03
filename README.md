@@ -74,8 +74,9 @@ cd niri-kde
 1. Instala los paquetes de [`paquetes.txt`](paquetes.txt) con `sudo pacman -S --needed`.
 2. Copia los archivos de [`archivos.txt`](archivos.txt) a tu `$HOME`. **Antes de sobrescribir cualquier archivo lo respalda** en `~/respaldos-limpieza/<fecha>-niri-kde-install/`. Adapta las rutas y el nombre del saludo a tu usuario.
 3. Instala el tema SDDM: clona sddm-astronaut en la versión probada, aplica el parche y lo elige en `/etc/sddm.conf.d/theme.conf` (respalda el anterior).
+4. **Opcional** (pregunta, y por defecto no): instala [`polkit/49-ajustes-fecha.rules.in`](polkit/49-ajustes-fecha.rules.in) en `/etc/polkit-1/rules.d/` con tu nombre de usuario, para que Ajustes cambie la zona horaria y la hora automática sin pedir la contraseña (solo tu usuario, desde tu sesión local; la hora a mano la sigue pidiendo). Quitarla: `sudo rm /etc/polkit-1/rules.d/49-ajustes-fecha.rules`.
 
-Opciones: `--sin-paquetes`, `--sin-sddm`, `--si` (no preguntar), `--ayuda`.
+Opciones: `--sin-paquetes`, `--sin-sddm`, `--sin-polkit`, `--si` (no preguntar; la regla de polkit no la instala), `--ayuda`.
 No lo ejecutes con `sudo`: el script pide la contraseña solo cuando la necesita.
 
 Después:
@@ -166,6 +167,7 @@ niri-kde/
 │   ├── .config/starship.toml      prompt de la terminal
 │   └── .local/{bin,share/{applications,dbus-1/services}}
 ├── sddm/                   parche del tema sddm-astronaut, tema niri-matugen y theme.conf
+├── polkit/                 regla opcional: zona horaria y hora automática sin contraseña
 └── capturas/
 ```
 

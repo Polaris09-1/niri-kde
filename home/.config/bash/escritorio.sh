@@ -8,8 +8,12 @@ unset ESCRITORIO_TERMINAL
 # Dentro de Claude Code no se toca nada (ni prompt ni fastfetch)
 [[ -n $CLAUDECODE ]] && { unset _escritorio_propia; return 0; }
 
+# Ajustes → Terminal: ESCRITORIO_PROMPT=0 / ESCRITORIO_FASTFETCH=0 (archivo generado por ajustes-terminal.py)
+ESCRITORIO_PROMPT=1 ESCRITORIO_FASTFETCH=1
+[[ -r ~/.config/bash/ajustes.sh ]] && . ~/.config/bash/ajustes.sh
+
 # Prompt de píldoras con los colores del fondo. Sin starship se queda el PS1 de ~/.bashrc.
-if command -v starship >/dev/null 2>&1 && [[ $TERM != dumb ]]; then
+if [[ $ESCRITORIO_PROMPT != 0 ]] && command -v starship >/dev/null 2>&1 && [[ $TERM != dumb ]]; then
     eval "$(starship init bash)"
 fi
 
@@ -18,7 +22,7 @@ fi
 # que es distinto en cada inicio de niri. Nunca por SSH, en VS Code ni sin terminal de verdad.
 # Una terminal abierta desde otra app no lleva ESCRITORIO_TERMINAL: no lo muestra ni gasta la marca.
 _escritorio_fastfetch() {
-    [[ $_escritorio_propia == 1 ]] || return 0
+    [[ $_escritorio_propia == 1 && $ESCRITORIO_FASTFETCH != 0 ]] || return 0
     [[ -t 1 && -n $WAYLAND_DISPLAY && -z $SSH_CONNECTION && $TERM_PROGRAM != vscode ]] || return 0
     command -v fastfetch >/dev/null 2>&1 || return 0
     local id=${NIRI_SOCKET##*/}
@@ -29,4 +33,4 @@ _escritorio_fastfetch() {
 }
 _escritorio_fastfetch
 unset -f _escritorio_fastfetch
-unset _escritorio_propia
+unset _escritorio_propia ESCRITORIO_PROMPT ESCRITORIO_FASTFETCH

@@ -1,0 +1,19 @@
+# Valores de fábrica de la terminal. Ajustes → Terminal escribe los cambios en ajustes.toml,
+# que se importa después y manda. Si cambias algo aquí, cambia también FABRICA en
+# ~/.local/bin/ajustes-terminal.py y los "def" de terminal.* en Ajustes (Catalogo.qml).
+
+# Nerd Font: iconos y bordes redondeados del prompt (starship) y de fastfetch
+[font]
+normal = { family = "JetBrainsMono Nerd Font", style = "Regular" }
+size = 11
+
+[window]
+opacity = 0.85
+padding = { x = 12, y = 10 }
+decorations = "None"
+
+[cursor]
+style = { shape = "Block", blinking = "Never" }
+
+[scrolling]
+history = 10000

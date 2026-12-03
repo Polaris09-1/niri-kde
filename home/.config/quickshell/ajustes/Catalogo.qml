@@ -25,9 +25,11 @@ QtObject {
           restablece: "Borra tus atajos propios. Los del escritorio no cambian." },
         { id: "avisos", t: "Notificaciones", ic: 0xF009A, d: "Se aplica al instante. Los avisos siempre quedan en el historial de la campana." },
         { id: "apps", t: "Aplicaciones", ic: 0xF003B, d: "Con qué se abre cada tipo de archivo y qué apps arrancan al iniciar sesión.", sinRestablecer: true },
-        { id: "terminal", t: "Terminal", ic: 0xF018D, fase: 5 },
-        { id: "fecha", t: "Fecha, hora e idioma", ic: 0xF0150, fase: 5 },
-        { id: "acerca", t: "Acerca de", ic: 0xF02FC, fase: 5 }
+        { id: "terminal", t: "Terminal", ic: 0xF018D, d: "Letra, transparencia y cursor de la terminal, y lo que muestra al abrirla. Las terminales abiertas cambian al instante.",
+          restablece: "Vuelve a la letra, la transparencia, el cursor y el prompt de fábrica." },
+        { id: "fecha", t: "Fecha, hora e idioma", ic: 0xF0150, d: "Zona horaria, hora automática, idioma de las apps y cómo se ve la hora en la barra.",
+          restablece: "Vuelve al formato de la hora y del calendario de fábrica. No cambia la zona horaria, la hora ni el idioma." },
+        { id: "acerca", t: "Acerca de", ic: 0xF02FC, d: "Tu equipo y las versiones del escritorio.", sinRestablecer: true }
     ]
 
     readonly property var opciones: [
@@ -178,6 +180,47 @@ QtObject {
         { id: "red.avanzado", s: "red", tipo: "libre", t: "VPN, IP fija y proxy", p: "avanzado editor conexiones" },
         { id: "bt.activo", s: "red", tipo: "libre", t: "Bluetooth", p: "emparejar visible" },
         { id: "bt.dispositivos", s: "red", tipo: "libre", t: "Dispositivos Bluetooth", p: "audifonos confianza olvidar bateria" },
+
+        // ---------- Terminal (ajustes-terminal.py → alacritty/ajustes.toml y bash/ajustes.sh) ----------
+        // Los valores de fábrica también están en ~/.config/alacritty/base.toml y en ajustes-terminal.py (FABRICA)
+        { id: "terminal.fuente", s: "terminal", tipo: "libre", def: "JetBrainsMono Nerd Font", t: "Tipo de letra de la terminal",
+          p: "fuente font letra alacritty monoespaciada nerd" },
+        { id: "terminal.abrir", s: "terminal", tipo: "libre", t: "Abrir una terminal", p: "alacritty consola probar" },
+        { id: "terminal.tamano", s: "terminal", g: "Ventana", tipo: "deslizador", def: 11, min: 8, max: 20, paso: 0.5, unidad: " pt",
+          t: "Tamaño de la letra", a: "En una sola ventana: Ctrl + = agranda, Ctrl + − achica y Ctrl + 0 vuelve a este tamaño.", p: "fuente grande pequeño zoom alacritty" },
+        { id: "terminal.opacidad", s: "terminal", g: "Ventana", tipo: "deslizador", def: 85, min: 40, max: 100, paso: 5, unidad: " %",
+          t: "Opacidad del fondo", a: "100 % = opaca. Con «Vidrio esmerilado» (Apariencia) lo de detrás se ve difuminado.",
+          p: "transparencia transparente alacritty fondo" },
+        { id: "terminal.margen", s: "terminal", g: "Ventana", tipo: "deslizador", def: 12, min: 0, max: 32, paso: 2, unidad: " px", cero: "Sin margen",
+          t: "Margen alrededor del texto", p: "padding borde espacio alacritty" },
+        { id: "terminal.historial", s: "terminal", g: "Ventana", tipo: "elegir", def: 10000, t: "Líneas que se guardan",
+          a: "Cuánto puedes subir con la rueda o Shift+RePág.",
+          lista: [{ v: 1000, t: "1 000" }, { v: 10000, t: "10 000" }, { v: 50000, t: "50 000" }, { v: 100000, t: "100 000" }],
+          p: "scrollback historial desplazamiento alacritty" },
+        { id: "terminal.cursor", s: "terminal", g: "Cursor", tipo: "elegir", def: "Block", t: "Forma del cursor",
+          lista: [{ v: "Block", t: "Bloque" }, { v: "Beam", t: "Barra" }, { v: "Underline", t: "Subrayado" }], p: "caret alacritty" },
+        { id: "terminal.parpadeo", s: "terminal", g: "Cursor", tipo: "interruptor", def: false, t: "Cursor que parpadea", p: "blink caret alacritty" },
+        { id: "terminal.prompt", s: "terminal", g: "Al abrirla", tipo: "interruptor", def: true, t: "Prompt de colores",
+          a: "Píldoras con la carpeta, git y lo que tardó cada orden (starship). Apagado: el prompt simple de bash. Vale para las terminales nuevas.",
+          p: "starship ps1 bash colores" },
+        { id: "terminal.fastfetch", s: "terminal", g: "Al abrirla", tipo: "interruptor", def: true, t: "Resumen del equipo en la primera terminal",
+          a: "fastfetch, solo en la primera terminal que abras en cada sesión. Siempre puedes escribir «fastfetch».",
+          p: "fastfetch neofetch logo arch bienvenida" },
+
+        // ---------- Fecha, hora e idioma (SeccionFecha.qml + ajustes-fecha.py; el formato de la hora, aquí) ----------
+        { id: "fecha.zona", s: "fecha", tipo: "libre", t: "Zona horaria", p: "huso horario timezone pais ciudad utc gmt" },
+        { id: "fecha.automatica", s: "fecha", tipo: "libre", t: "Hora automática", p: "ntp internet sincronizar poner en hora reloj manual" },
+        { id: "fecha.idioma", s: "fecha", tipo: "libre", t: "Idioma y formatos", p: "lenguaje locale español ingles english region moneda medidas traduccion" },
+        { id: "reloj.formato", s: "fecha", g: "Reloj y calendario", tipo: "elegir", def: "24", t: "Formato de la hora",
+          a: "En la barra y el calendario. El reloj del escritorio tiene su propia opción.",
+          lista: [{ v: "24", t: "24 horas · 14:30" }, { v: "12", t: "12 horas · 2:30 p. m." }], p: "am pm reloj barra 12 24 horas formato" },
+        { id: "reloj.segundos", s: "fecha", g: "Reloj y calendario", tipo: "interruptor", def: false, t: "Segundos en la barra", p: "reloj hora barra" },
+        { id: "calendario.primerDia", s: "fecha", g: "Reloj y calendario", tipo: "elegir", def: "lunes", t: "La semana empieza el",
+          lista: [{ v: "lunes", t: "Lunes" }, { v: "domingo", t: "Domingo" }], p: "calendario semana domingo lunes" },
+
+        // ---------- Acerca de (SeccionAcerca.qml + ajustes-acerca.py) ----------
+        { id: "acerca.equipo", s: "acerca", tipo: "libre", t: "Información del equipo",
+          p: "procesador cpu memoria ram grafica gpu nvidia disco almacenamiento version kernel sistema modelo arch niri quickshell" },
 
         // ---------- Sonido (la pinta SeccionSonido.qml; aquí, para el buscador) ----------
         { id: "sonido.volSalida", s: "sonido", tipo: "libre", t: "Volumen de salida", p: "altavoces audifonos parlantes" },

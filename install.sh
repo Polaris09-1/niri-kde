@@ -5,11 +5,12 @@
 #   ./install.sh --simular     muestra lo que haría, sin cambiar nada
 #   ./install.sh --sin-paquetes   no ejecuta pacman
 #   ./install.sh --sin-sddm       no toca el tema de la pantalla de inicio de sesión
-#   ./install.sh --si             no pregunta (responde "sí" a todo)
+#   ./install.sh --si             no pregunta (responde "sí" a todo, salvo la regla de polkit)
+#   ./install.sh --sin-polkit     no ofrece la regla de polkit de Ajustes → Fecha y hora
 #
 # Antes de sobrescribir cualquier archivo existente lo copia a
 #   ~/respaldos-limpieza/<fecha>-niri-kde-install/   (con la misma ruta relativa a $HOME).
-# Solo usa sudo para pacman y para /usr/share/sddm y /etc/sddm.conf.d.
+# Solo usa sudo para pacman, /usr/share/sddm, /etc/sddm.conf.d y (si aceptas) /etc/polkit-1/rules.d.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -17,14 +18,15 @@ ORIGEN="$REPO/home"
 FECHA="$(date +%F-%H%M%S)"
 RESPALDO="$HOME/respaldos-limpieza/$FECHA-niri-kde-install"
 
-SIMULAR=no; PAQUETES=si; SDDM=si; PREGUNTAR=si
+SIMULAR=no; PAQUETES=si; SDDM=si; PREGUNTAR=si; POLKIT=si
 for a in "$@"; do
     case "$a" in
         --simular) SIMULAR=si ;;
         --sin-paquetes) PAQUETES=no ;;
         --sin-sddm) SDDM=no ;;
         --si) PREGUNTAR=no ;;
-        -h|--help|--ayuda) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --sin-polkit) POLKIT=no ;;
+        -h|--help|--ayuda) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Opción desconocida: $a (usa --ayuda)"; exit 2 ;;
     esac
 done
@@ -41,6 +43,12 @@ confirmar() {   # confirmar "pregunta" → 0 si sí
     [ "$SIMULAR" = si ] && return 0
     local r; read -r -p "$1 [S/n] " r
     [[ -z "$r" || "$r" =~ ^[sSyY] ]]
+}
+confirmar_no() {   # como confirmar, pero por defecto NO; con --si tampoco responde por ti
+    [ "$SIMULAR" = si ] && return 0
+    [ "$PREGUNTAR" = no ] && return 1
+    local r; read -r -p "$1 [s/N] " r
+    [[ "$r" =~ ^[sSyY] ]]
 }
 
 [ "$EUID" -eq 0 ] && error "no lo ejecutes como root ni con sudo: el script pide sudo solo cuando hace falta."
@@ -174,8 +182,34 @@ else
 fi
 echo
 
-# ---------- 4) Qué falta ----------
-azul "4) Últimos pasos (hazlos tú)"
+# ---------- 4) Regla de polkit (opcional) ----------
+if [ "$POLKIT" = si ]; then
+    azul "4) Zona horaria y hora automática sin contraseña (opcional, regla de polkit)"
+    echo "   Ajustes → Fecha y hora podría cambiar la zona horaria y la hora automática sin pedir"
+    echo "   la contraseña, solo para tu usuario ($USER) y desde tu sesión local. La hora a mano la sigue pidiendo."
+    REGLA=/etc/polkit-1/rules.d/49-ajustes-fecha.rules
+    if ! [[ "$USER" =~ ^[a-z_][a-z0-9_-]*\$?$ ]]; then
+        aviso "   Tu nombre de usuario ($USER) tiene caracteres raros: no instalo la regla."
+    elif confirmar_no "   ¿Instalar la regla en $REGLA (necesita sudo)?"; then
+        TMP="$(mktemp)"
+        sed "s/@USUARIO@/$USER/g" "$REPO/polkit/49-ajustes-fecha.rules.in" > "$TMP"
+        if [ "$SIMULAR" != si ] && sudo test -f "$REGLA"; then
+            mkdir -p "$RESPALDO/etc-polkit-1-rules.d"
+            sudo cat "$REGLA" > "$RESPALDO/etc-polkit-1-rules.d/49-ajustes-fecha.rules"
+        fi
+        hacer sudo install -m 644 -o root -g root "$TMP" "$REGLA"
+        rm -f "$TMP"
+        echo "   Quitarla: sudo rm $REGLA"
+    else
+        aviso "   Regla omitida: Ajustes pedirá la contraseña para la zona horaria y la hora automática."
+    fi
+else
+    azul "4) Regla de polkit: omitida (--sin-polkit)"
+fi
+echo
+
+# ---------- 5) Qué falta ----------
+azul "5) Últimos pasos (hazlos tú)"
 cat <<EOF
    • Servicios (si aún no están activos):
        sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon

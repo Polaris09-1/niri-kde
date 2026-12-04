@@ -2,13 +2,15 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Página Sistema: CPU, RAM, temperatura y procesos que más consumen,
+// Página Sistema: CPU, RAM, temperatura, almacenamiento (espacio del disco y memorias USB, con Abrir,
+// Expulsar y contraseña para las cifradas; estado en Almacenamiento.qml) y procesos que más consumen,
 // con opción de cerrar uno (pide confirmación; envía SIGTERM).
 Item {
     id: p
 
     property var s
     property var tema
+    property var alm                   // Almacenamiento.qml
     property bool activa: false
     signal atras()
 
@@ -23,7 +25,17 @@ Item {
     onActivaChanged: {
         p.confirmar = -1
         p.mensaje = ""
-        if (activa) pTop.running = true
+        if (activa) { pTop.running = true; p.alm.releer() }
+    }
+
+    // Tamaños como los anuncian los fabricantes (GB de 1000), con coma decimal
+    function gb(b) {
+        var v = (b || 0) / 1e9
+        if (v >= 1000) return (v / 1000).toFixed(1).replace(".", ",") + " TB"
+        return (v >= 100 ? v.toFixed(0) : v.toFixed(1).replace(".", ",")) + " GB"
+    }
+    function nombreAccion(o) {
+        return o === "expulsando" ? "Expulsando…" : o === "montando" ? "Abriendo…" : o === "desbloqueando" ? "Comprobando la contraseña…" : ""
     }
 
     Timer {
@@ -146,6 +158,262 @@ Item {
                     }
                 }
             }
+        }
+
+        // ===== Almacenamiento =====
+        Item {
+            width: parent.width
+            height: btnFilelight.height
+            Etiqueta { s: p.s; tema: p.tema; texto: "Almacenamiento"; anchors.verticalCenter: parent.verticalCenter }
+            BotonTexto {
+                id: btnFilelight
+                anchors.right: parent.right
+                height: 26
+                tema: p.tema
+                fuente: p.s.fuente
+                texto: "Ver qué ocupa"
+                onClic: { Quickshell.execDetached(["filelight", Quickshell.env("HOME")]); p.s.panel = "" }
+            }
+        }
+        Repeater {
+            model: p.alm.sistema
+            delegate: Column {
+                id: disco
+                required property var modelData
+                readonly property real uso: disco.modelData.total ? disco.modelData.usado / disco.modelData.total : 0
+                width: col.width
+                spacing: 5
+                Item {
+                    width: parent.width
+                    height: txtDisco.implicitHeight
+                    Text {
+                        id: txtDisco
+                        width: parent.width - txtLibre.implicitWidth - 10
+                        elide: Text.ElideRight
+                        text: p.s.ic(0xF02CA) + "  " + disco.modelData.nombre
+                        font.family: p.s.fuente
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: p.tema.surfaceText
+                    }
+                    Text {
+                        id: txtLibre
+                        anchors.right: parent.right
+                        text: p.gb(disco.modelData.total - disco.modelData.usado) + " libres de " + p.gb(disco.modelData.total)
+                        font.family: p.s.fuente
+                        font.pixelSize: 11
+                        color: disco.uso >= 0.9 ? "#ff8a80" : p.s.alfa(p.tema.surfaceText, 0.7)
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 6
+                    radius: 3
+                    color: p.s.alfa(p.tema.surfaceText, 0.15)
+                    Rectangle {
+                        width: Math.max(6, parent.width * Math.min(1, disco.uso))
+                        height: parent.height
+                        radius: 3
+                        color: disco.uso >= 0.9 ? "#ff5555" : p.tema.primary
+                    }
+                }
+            }
+        }
+        Text {
+            visible: p.alm.error !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: p.alm.error
+            font.family: p.s.fuente
+            font.pixelSize: 11
+            color: "#ff8a80"
+        }
+
+        // Memorias USB y discos externos
+        Repeater {
+            model: p.alm.externos
+            delegate: Rectangle {
+                id: ext
+                required property var modelData
+                readonly property string ocupado: p.alm.ocupado[ext.modelData.drive] || ""
+                readonly property string motivo: p.alm.motivos[ext.modelData.drive] || ""
+                readonly property var montados: ext.modelData.volumenes.filter(v => v.montaje !== "")
+                readonly property var bloqueado: ext.modelData.volumenes.find(v => v.bloqueado) || null
+                readonly property var sinMontar: ext.modelData.volumenes.find(v => !v.bloqueado && v.montaje === "") || null
+                width: col.width
+                height: colExt.implicitHeight + 20
+                radius: 14
+                color: p.s.alfa(p.tema.primary, 0.08)
+                Column {
+                    id: colExt
+                    x: 12
+                    y: 10
+                    width: parent.width - 24
+                    spacing: 6
+                    Row {
+                        width: parent.width
+                        spacing: 10
+                        Text {
+                            id: icExt
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: p.s.ic(ext.modelData.tipo === "Disco externo" ? 0xF02CA : 0xF0553)
+                            font.family: p.s.fuente
+                            font.pixelSize: 22
+                            color: p.tema.primary
+                        }
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - icExt.width - 10
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: ext.modelData.nombre
+                                font.family: p.s.fuente
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: p.tema.surfaceText
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: ext.modelData.detalle
+                                font.family: p.s.fuente
+                                font.pixelSize: 10
+                                color: p.s.alfa(p.tema.surfaceText, 0.6)
+                            }
+                        }
+                    }
+                    // Espacio de cada volumen abierto (si hay varias particiones, una línea por cada una)
+                    Repeater {
+                        model: ext.montados
+                        delegate: Column {
+                            id: vol
+                            required property var modelData
+                            readonly property real uso: vol.modelData.total ? vol.modelData.usado / vol.modelData.total : 0
+                            width: colExt.width
+                            spacing: 4
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: (ext.montados.length > 1 ? (vol.modelData.etiqueta || vol.modelData.dev) + " · " : "")
+                                    + p.gb(vol.modelData.total - vol.modelData.usado) + " libres de " + p.gb(vol.modelData.total)
+                                    + (vol.modelData.soloLectura ? " · solo lectura" : "")
+                                font.family: p.s.fuente
+                                font.pixelSize: 11
+                                color: p.s.alfa(p.tema.surfaceText, 0.75)
+                            }
+                            Rectangle {
+                                width: parent.width
+                                height: 5
+                                radius: 2.5
+                                color: p.s.alfa(p.tema.surfaceText, 0.15)
+                                Rectangle {
+                                    width: Math.max(5, parent.width * Math.min(1, vol.uso))
+                                    height: parent.height
+                                    radius: 2.5
+                                    color: p.tema.primary
+                                }
+                            }
+                        }
+                    }
+                    // Cifrado: contraseña (va por stdin al script, nunca como argumento; el campo se vacía al enviar)
+                    Row {
+                        visible: ext.bloqueado !== null && ext.ocupado === ""
+                        width: parent.width
+                        spacing: 6
+                        Rectangle {
+                            width: parent.width - btnAbrirCif.width - 6
+                            height: 34
+                            radius: 12
+                            color: p.s.alfa(p.tema.surface, 0.9)
+                            border.color: campoCif.activeFocus ? p.tema.primary : p.s.alfa(p.tema.primary, 0.4)
+                            border.width: 1.5
+                            TextInput {
+                                id: campoCif
+                                x: 12
+                                width: parent.width - 24
+                                anchors.verticalCenter: parent.verticalCenter
+                                echoMode: TextInput.Password
+                                passwordCharacter: "•"
+                                font.family: p.s.fuente
+                                font.pixelSize: 13
+                                color: p.tema.surfaceText
+                                selectionColor: p.tema.primary
+                                clip: true
+                                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                                onAccepted: btnAbrirCif.enviar()
+                                Text {
+                                    visible: campoCif.text === ""
+                                    text: "Contraseña del cifrado"
+                                    font: campoCif.font
+                                    color: p.s.alfa(p.tema.surfaceText, 0.4)
+                                }
+                            }
+                        }
+                        BotonTexto {
+                            id: btnAbrirCif
+                            height: 34
+                            tema: p.tema
+                            fuente: p.s.fuente
+                            lleno: true
+                            texto: "Abrir"
+                            function enviar() {
+                                if (campoCif.text === "" || !ext.bloqueado) return
+                                var clave = campoCif.text
+                                campoCif.text = ""
+                                p.s.soltarFoco()
+                                p.alm.desbloquear(ext.modelData.drive, ext.bloqueado.bloque, clave)
+                            }
+                            onClic: enviar()
+                        }
+                    }
+                    Text {
+                        visible: ext.ocupado !== "" || ext.motivo !== ""
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: ext.ocupado !== "" ? p.nombreAccion(ext.ocupado) : "✕  " + ext.motivo
+                        font.family: p.s.fuente
+                        font.pixelSize: 11
+                        color: ext.ocupado !== "" ? p.s.alfa(p.tema.surfaceText, 0.7) : "#ff8a80"
+                    }
+                    Row {
+                        visible: ext.ocupado === ""
+                        spacing: 6
+                        BotonTexto {
+                            visible: ext.montados.length > 0
+                            height: 28
+                            tema: p.tema
+                            fuente: p.s.fuente
+                            texto: "Abrir"
+                            onClic: { p.alm.abrir(ext.montados[0].montaje); p.s.panel = "" }
+                        }
+                        BotonTexto {
+                            visible: ext.montados.length === 0 && ext.sinMontar !== null
+                            height: 28
+                            tema: p.tema
+                            fuente: p.s.fuente
+                            texto: "Abrir"
+                            onClic: p.alm.montar(ext.modelData.drive, ext.sinMontar.bloque)
+                        }
+                        BotonTexto {
+                            height: 28
+                            tema: p.tema
+                            fuente: p.s.fuente
+                            lleno: true
+                            texto: "Expulsar"
+                            onClic: p.alm.expulsar(ext.modelData.drive)
+                        }
+                    }
+                }
+            }
+        }
+        Text {
+            visible: p.alm.externos.length === 0
+            leftPadding: 4
+            text: "No hay memorias USB ni discos externos conectados."
+            font.family: p.s.fuente
+            font.pixelSize: 11
+            color: p.s.alfa(p.tema.surfaceText, 0.55)
         }
 
         // Aviso

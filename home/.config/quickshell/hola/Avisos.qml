@@ -113,6 +113,7 @@ Scope {
     //   carpeta:<ruta>  clic → Dolphin con el archivo seleccionado
     //   pagina:<nombre> clic → esa página del panel de estado
     //   ajustes:<sec>   clic → Ajustes en esa sección
+    //   usb:<drive>|<montaje>  clic → Dolphin en el montaje, botón Expulsar → Almacenamiento.qml
     // Sin destino: la acción "default" de la app si sigue viva, y enfocar su ventana en niri.
     // Se guarda en el historial: funciona también tras recargar la barra.
     function destinoDe(n) {
@@ -127,6 +128,7 @@ Scope {
     function botonesDe(destino) {
         if (destino.startsWith("captura:")) return [{ id: "hola:editar", texto: "Editar" }]
         if (destino.startsWith("video:")) return [{ id: "hola:carpeta", texto: "Carpeta" }]
+        if (destino.startsWith("usb:")) return [{ id: "hola:expulsar", texto: "Expulsar" }]
         return []
     }
 
@@ -318,6 +320,7 @@ Scope {
     // Al terminar emite hecho(clave): el popup se va y el panel de avisos se cierra.
     signal hecho(real clave)
     signal irAPagina(string nombre)
+    signal pedirExpulsar(string drive)
     function clicCuerpo(clave) { av.activar(clave, "") }
 
     function fila(clave) {
@@ -352,6 +355,15 @@ Scope {
             return
         }
         if (tipo === "pagina") { av.listo(clave); av.irAPagina(arg); return }
+        if (tipo === "usb") {
+            var sep = arg.indexOf("|")
+            var drive = sep >= 0 ? arg.slice(0, sep) : arg
+            var montaje = sep >= 0 ? arg.slice(sep + 1) : ""
+            if (id === "hola:expulsar") { av.pedirExpulsar(drive); av.listo(clave); return }
+            // Si ya se quitó, la comprobación de abrirArchivo lo dice en la tarjeta
+            av.abrirArchivo(clave, montaje, ["dolphin", "--new-window", montaje])
+            return
+        }
         if (tipo === "ajustes") {
             Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ajustes-abrir.sh", arg])
             av.listo(clave)
@@ -384,7 +396,7 @@ Scope {
             } else if (code === 4) {
                 av.ponerNota(pAbrir.clave, "Falta instalar " + pAbrir.cmd[0])
             } else {
-                av.ponerNota(pAbrir.clave, "El archivo ya no existe: " + pAbrir.ruta.replace(/^.*\//, ""))
+                av.ponerNota(pAbrir.clave, pAbrir.cmd[1] === "--new-window" ? "Ya no está conectado" : "El archivo ya no existe: " + pAbrir.ruta.replace(/^.*\//, ""))
             }
         }
     }

@@ -256,6 +256,7 @@ Scope {
 
     // ===== Actualizaciones (pacman, AUR si hay helper, firmware): ~/.local/bin/actualizaciones.py =====
     Actualizaciones { id: actualizaciones }
+    Almacenamiento { id: almacenamiento }
 
     // ===== Energía: luz nocturna (wlsunset), límite de carga (UPower) y modos (power-profiles-daemon) =====
     LuzNocturna { id: luz }
@@ -438,6 +439,7 @@ Scope {
         // Al llevar a su destino, el panel de avisos se cierra solo
         onHecho: clave => { if (root.panel === "avisos") root.panel = "" }
         onIrAPagina: nombre => root.abrirPagina(nombre)
+        onPedirExpulsar: drive => almacenamiento.expulsar(drive)
         emergentesVisibles: root.panel !== "avisos"
         // En pantalla completa los avisos normales no salen como popup (van al historial); los urgentes sí
         callarPantallaCompleta: root.pantallaCompleta
@@ -896,6 +898,17 @@ Scope {
                                     revisando: actualizaciones.revisando, trabajo: actualizaciones.trabajo, reiniciar: actualizaciones.reiniciar })
         }
         function buscarActualizaciones(): string { actualizaciones.buscar(); return "buscando" }
+        // Almacenamiento: estado, USB de prueba (conectar normal|ocupado|cifrado, quitar = sin expulsar, limpiar)
+        function almacenamiento(): string {
+            return JSON.stringify({ sistema: almacenamiento.sistema, externos: almacenamiento.externos,
+                ocupado: almacenamiento.ocupado, motivos: almacenamiento.motivos, error: almacenamiento.error })
+        }
+        function simularUsb(orden: string, modo: string): string {
+            if (["conectar", "quitar", "limpiar"].indexOf(orden) < 0) return "orden: conectar | quitar | limpiar"
+            almacenamiento.simular(orden, orden === "conectar" ? (modo || "normal") : "")
+            return "ok"
+        }
+        function expulsarUsb(drive: string): string { almacenamiento.expulsar(drive); return "expulsando" }
         function simularActualizacion(modo: string): string {
             if (["ok", "cancelar", "error"].indexOf(modo) < 0) return "modo: ok | cancelar | error"
             actualizaciones.iniciar("sistema", modo)
@@ -1514,6 +1527,15 @@ Scope {
                                                 : root.ic(0xF06B0) + " " + actualizaciones.cuenta
                                             font.family: root.fuente
                                             font.pixelSize: actualizaciones.hayQueReiniciar && !actualizaciones.trabajando ? 15 : 12
+                                            font.bold: true
+                                            color: tema.primary
+                                        }
+                                        // Memoria USB o disco externo abierto (se expulsa desde Sistema)
+                                        Text {
+                                            visible: root.opc("barra.iconoUsb", true) && almacenamiento.cuentaMontados > 0
+                                            text: root.ic(0xF0553) + (almacenamiento.cuentaMontados > 1 ? " " + almacenamiento.cuentaMontados : "")
+                                            font.family: root.fuente
+                                            font.pixelSize: almacenamiento.cuentaMontados > 1 ? 12 : 15
                                             font.bold: true
                                             color: tema.primary
                                         }
@@ -2236,6 +2258,7 @@ Scope {
                     id: pagSistema
                     s: root
                     tema: tema
+                    alm: almacenamiento
                     activa: root.panel === "estado" && root.pagina === "sistema"
                     x: 18 + (root.pagina === "sistema" ? 0 : 40)
                     y: 18

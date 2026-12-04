@@ -356,6 +356,12 @@ Scope {
     property int cuentaCaptura: 0
     property string capturaPendiente: ""
 
+    // Texto de un área (o de una captura guardada) al portapapeles. execDetached: sobrevive a una recarga
+    function leerTexto(origen) {
+        root.panel = ""
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/ocr-captura.sh", origen])
+    }
+
     // Cierra el panel (para que no salga en la imagen) y captura con la herramienta de niri
     function capturar(tipo, retraso) {
         root.panel = ""
@@ -898,6 +904,8 @@ Scope {
                                     revisando: actualizaciones.revisando, trabajo: actualizaciones.trabajo, reiniciar: actualizaciones.reiniciar })
         }
         function buscarActualizaciones(): string { actualizaciones.buscar(); return "buscando" }
+        // OCR: «area» (eliges con el mouse) o la ruta de una imagen; el texto va al portapapeles
+        function leerTexto(origen: string): string { root.leerTexto(origen || "area"); return "ok" }
         // Almacenamiento: estado, USB de prueba (conectar normal|ocupado|cifrado, quitar = sin expulsar, limpiar)
         function almacenamiento(): string {
             return JSON.stringify({ sistema: almacenamiento.sistema, externos: almacenamiento.externos,

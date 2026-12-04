@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Atajos de teclado
+GenericName=Chuleta de atajos
+Comment=Todos los atajos del escritorio, con buscador
+Exec=@HOME@/.local/bin/atajos-abrir.sh
+Icon=preferences-desktop-keyboard-shortcuts
+Terminal=false
+Categories=Settings;Utility;
+Keywords=atajos;teclado;shortcuts;teclas;chuleta;ayuda;

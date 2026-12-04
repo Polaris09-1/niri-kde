@@ -364,7 +364,7 @@ binds {
 
     // Mod-Shift-/, which is usually the same as Mod-?,
     // shows a list of important hotkeys.
-    Mod+Shift+Slash { show-hotkey-overlay; }
+    Mod+Shift+Slash hotkey-overlay-title="Chuleta de atajos" { spawn "@HOME@/.local/bin/atajos-abrir.sh"; }
 
     // Suggested binds for running programs: terminal, app launcher, screen locker.
     // ESCRITORIO_TERMINAL: fastfetch solo sale en terminales abiertas por ti (ver ~/.config/bash/escritorio.sh)

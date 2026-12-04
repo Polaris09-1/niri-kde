@@ -45,9 +45,12 @@
 .local/bin/teclado-rgb.py
 .local/bin/actualizaciones.py
 .local/bin/almacenamiento.py
+.local/bin/atajos-abrir.sh
+.local/bin/ocr-captura.sh
 .local/bin/espejo.sh
 .local/bin/grabar.sh
 .local/bin/galeria-abrir.sh
 .local/share/dbus-1/services/fr.emersion.mako.service
 .local/share/applications/Alacritty.desktop
 .local/share/applications/niri-ajustes.desktop
+.local/share/applications/niri-atajos.desktop

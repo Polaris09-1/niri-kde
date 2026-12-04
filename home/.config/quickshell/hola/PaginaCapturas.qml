@@ -3,7 +3,8 @@ import Quickshell
 import Quickshell.Io
 import Qt.labs.folderlistmodel
 
-// Página Capturas: área / pantalla / ventana (herramienta de niri), temporizador,
+// Página Capturas: área / pantalla / ventana (herramienta de niri), Texto (OCR de un área al portapapeles,
+// ~/.local/bin/ocr-captura.sh), temporizador,
 // grabar pantalla (wf-recorder) y últimas capturas con Copiar / Editar (satty) /
 // Mostrar en carpeta / Borrar (a la papelera).
 Item {
@@ -94,12 +95,13 @@ Item {
                 model: [
                     { id: "area", icono: 0xF0293, texto: "Área" },
                     { id: "pantalla", icono: 0xF0379, texto: "Pantalla" },
-                    { id: "ventana", icono: 0xF05B6, texto: "Ventana" }
+                    { id: "ventana", icono: 0xF05B6, texto: "Ventana" },
+                    { id: "texto", icono: 0xF113A, texto: "Texto" }
                 ]
                 delegate: Rectangle {
                     id: t
                     required property var modelData
-                    width: (col.width - 16) / 3
+                    width: (col.width - 24) / 4
                     height: 72
                     radius: 18
                     color: c.s.alfa(c.tema.primary, maT.containsMouse ? 0.2 : 0.09)
@@ -130,7 +132,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: c.s.capturar(t.modelData.id, c.retraso)
+                        onClicked: t.modelData.id === "texto" ? c.s.leerTexto("area") : c.s.capturar(t.modelData.id, c.retraso)
                     }
                 }
             }
@@ -354,6 +356,7 @@ Item {
             spacing: 6
             BotonTexto { visible: !c.confirmarBorrar; tema: c.tema; fuente: c.s.fuente; texto: "Copiar"; lleno: true; onClic: c.copiar(c.elegida) }
             BotonTexto { visible: !c.confirmarBorrar; tema: c.tema; fuente: c.s.fuente; texto: "Editar"; onClic: c.editar(c.elegida) }
+            BotonTexto { visible: !c.confirmarBorrar; tema: c.tema; fuente: c.s.fuente; texto: "Texto"; onClic: c.s.leerTexto(c.elegida) }
             BotonTexto { visible: !c.confirmarBorrar; tema: c.tema; fuente: c.s.fuente; texto: "Ver en carpeta"; onClic: { c.s.panel = ""; c.ejecutar(["dolphin", "--select", c.elegida]) } }
             BotonTexto { visible: !c.confirmarBorrar; tema: c.tema; fuente: c.s.fuente; texto: "Borrar"; peligro: true; onClic: c.confirmarBorrar = true }
             Text {

@@ -1,0 +1,1 @@
+../ajustes/textos-atajos.js

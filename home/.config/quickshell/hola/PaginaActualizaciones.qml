@@ -32,6 +32,12 @@ Item {
     readonly property bool bateriaBaja: p.s.bateria < 30 && !p.s.cargando
     readonly property bool hayResultado: ["terminado", "fallo", "cancelado"].indexOf(p.trab.estado) >= 0
                                          && p.trab.inicio !== p.resultadoVisto
+    readonly property var desc: p.trab.descarga || ({})
+    readonly property bool descargando: p.trab.fase === "Descargando paquetes" && (p.desc.total || 0) > 0
+    function mb(b) { return ((b || 0) / 1048576).toFixed(1).replace(".", ",") }
+    function velocidad(b) {
+        return b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB/s" : Math.round(b / 1024) + " KB/s"
+    }
     function lista(l) {
         if (!l || l.length === 0) return ""
         if (l.length === 1) return l[0]
@@ -98,7 +104,7 @@ Item {
                 opacity: p.act.trabajando ? 0.4 : 1
                 onClic: p.act.buscar()
                 RotationAnimation on rotation {
-                    running: p.act.revisando
+                    running: p.act.buscando
                     from: 0; to: 360; duration: 900
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) btnBuscar.rotation = 0
@@ -161,12 +167,31 @@ Item {
                     Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                 }
             }
+            // Descarga: lo lee actualizaciones.py de la barra «Total» de pacman (corre en una pseudoterminal)
             Texto {
-                visible: text !== ""
+                visible: p.descargando
                 elide: Text.ElideRight
                 wrapMode: Text.NoWrap
-                text: (p.trab.paquete || "") + (p.trab.total && p.trab.hecho && (p.trab.paquete || "").indexOf("Paso") !== 0
-                    ? "  ·  " + p.trab.hecho + " de " + p.trab.total : "")
+                text: p.descargando ? p.mb(p.desc.bajado) + " de " + p.mb(p.desc.total) + " MB  ·  "
+                    + Math.min(100, Math.floor(100 * p.desc.bajado / Math.max(1, p.desc.total))) + " %" : ""
+            }
+            Detalle {
+                visible: p.descargando && text !== ""
+                text: {
+                    if (!p.descargando) return ""
+                    var t = []
+                    if (p.desc.velocidad > 0) t.push(p.velocidad(p.desc.velocidad))
+                    if (p.desc.restante && p.desc.restante !== "00:00") t.push("faltan " + p.desc.restante.replace(/^0(\d):/, "$1:"))
+                    if (p.desc.deArchivos > 1) t.push(p.desc.archivos + " de " + p.desc.deArchivos + " paquetes")
+                    return t.join("  ·  ")
+                }
+            }
+            Texto {
+                visible: !p.descargando && text !== ""
+                elide: Text.ElideRight
+                wrapMode: Text.NoWrap
+                text: p.trab.paquete ? p.trab.paquete + (p.trab.total && p.trab.hecho && p.trab.paquete.indexOf("Paso") !== 0
+                    ? "  ·  " + p.trab.hecho + " de " + p.trab.total : "") : ""
             }
             Detalle {
                 text: p.trab.estado === "clave" ? "Escribe tu contraseña en el diálogo para empezar."
@@ -229,7 +254,7 @@ Item {
                         font.bold: true
                     }
                     Detalle {
-                        text: (p.act.revisando ? "Buscando…" : "Revisado " + p.act.hace(p.rev.fecha))
+                        text: (p.act.buscando ? "Buscando…" : "Revisado " + p.act.hace(p.rev.fecha))
                             + (p.rev.ultima ? " · última actualización: " + p.rev.ultima : "")
                     }
                 }

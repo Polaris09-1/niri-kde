@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Estado de las actualizaciones (lo pinta PaginaActualizaciones.qml y la píldora de la barra).
+// Estado de las actualizaciones (lo dibuja PaginaActualizaciones.qml y la píldora de la barra).
 // Todo el trabajo lo hace ~/.local/bin/actualizaciones.py:
 //   revisar  → ~/.cache/actualizaciones/revision.json (checkupdates, AUR si hay yay/paru, fwupd, noticias de Arch)
 //   iniciar  → proceso aparte con su propia sesión: sigue aunque se cierre el panel o se recargue la barra
@@ -24,10 +24,12 @@ Item {
     readonly property int total: a.cuenta + a.cuentaAur + a.cuentaFirmware
     readonly property bool trabajando: a.trabajo.estado === "clave" || a.trabajo.estado === "corriendo"
     readonly property bool hayQueReiniciar: a.reiniciar.length > 0
+    // Al terminar, el propio trabajo vuelve a buscar (trabajo.revisando) antes de soltar el cerrojo
+    readonly property bool buscando: a.revisando || a.trabajo.revisando === true
 
     function leer() { if (!pEstado.running) pEstado.running = true }
     function buscar() {
-        if (pRevisar.running || a.trabajando) return
+        if (pRevisar.running || a.trabajando || a.trabajo.revisando === true) return
         a.revisando = true
         pRevisar.running = true
     }
@@ -64,10 +66,10 @@ Item {
         onExited: { a.revisando = false; a.leer() }
     }
 
-    // Mientras actualiza, cada segundo; si no, cada minuto (por si otro programa cambió algo)
+    // Mientras actualiza o vuelve a buscar al terminar, cada segundo; si no, cada minuto
     Timer {
         id: rapido
-        interval: a.trabajando ? 1000 : 60000
+        interval: a.trabajando || a.trabajo.revisando === true ? 1000 : 60000
         running: true
         repeat: true
         triggeredOnStart: true

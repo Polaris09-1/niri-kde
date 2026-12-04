@@ -10,13 +10,16 @@
 #   actualizaciones.py olvidar-reinicio           quita el aviso de reiniciar (para pruebas)
 #
 # La actualización: pkexec (contraseña en el diálogo del módulo permisos) → systemd-inhibit (no se suspende,
-# apaga ni duerme con la tapa mientras dura) → pacman -Syu --noconfirm. Todo va a un registro en
+# apaga ni duerme con la tapa mientras dura) → pacman -Syu --noconfirm. pacman corre en una pseudoterminal:
+# solo así dibuja sus barras (se leen para el progreso de la descarga, «Total (n/N) 44.4 MiB 508 KiB/s 01:46 [##] 45%»)
+# y escribe cada línea al momento (por una tubería la guarda hasta el final). Al registro van las líneas
+# normales y cada barra una vez, al llegar al 100 % (o como quedó si se cortó). Todo va a un registro en
 # ~/.local/state/actualizaciones/registros/ (se guardan los 10 últimos). Si cambia el kernel, nvidia o systemd,
 # avisa al terminar que hay que reiniciar (y lo recuerda hasta el siguiente arranque).
 # El AUR se cuenta (yay -Qua / paru -Qua) pero no se actualiza aquí: se hace aparte con el propio helper.
 #
 # Regla del escritorio: todo comando cuya salida se lee va con LC_ALL=C.UTF-8 (el sistema está en español).
-import fcntl, json, os, re, shutil, subprocess, sys, time
+import codecs, fcntl, json, os, pty, re, shutil, struct, subprocess, sys, termios, time
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
@@ -144,8 +147,9 @@ def noticias(desde):
     return lista[:5]
 
 
-def revisar(con_noticias=True):
-    if trabajando():
+def revisar(con_noticias=True, forzar=False):
+    # forzar: la llama el propio trabajo al terminar, mientras aún tiene el cerrojo (antes se saltaba la revisión)
+    if trabajando() and not forzar:
         return leer_json(REVISION, {})
     os.makedirs(RUN, exist_ok=True)
     cerrojo = open(os.path.join(RUN, "revisar.lock"), "a")
@@ -214,6 +218,8 @@ def estado():
         # El proceso murió sin terminar (p. ej. se cerró la sesión): se muestra como fallo
         trab["estado"] = "fallo"
         trab["mensaje"] = "La actualización se interrumpió. Revisa el registro antes de volver a intentarlo."
+    if trab.get("revisando") and not trabajando():
+        trab["revisando"] = False
     rei = leer_json(REINICIO, {}) or {}
     if rei.get("boot") != boot_id():
         rei = {}                       # ya se reinició
@@ -227,6 +233,7 @@ FASES = [
     (":: Starting full system upgrade", "Calculando qué actualizar", 5),
     (":: Retrieving packages", "Descargando paquetes", 6),
     ("checking keyring", "Comprobando las firmas", 42),
+    ("checking keys in keyring", "Comprobando las firmas", 42),
     ("checking package integrity", "Comprobando los paquetes", 43),
     ("loading package files", "Comprobando los paquetes", 44),
     ("checking for file conflicts", "Comprobando conflictos", 44),
@@ -257,6 +264,184 @@ def traducir_error(lineas):
             return msg
     err = [l for l in lineas if l.lower().startswith("error:")]
     return "pacman se detuvo con un error" + (": " + err[-1][6:].strip() if err else ".")
+
+
+# ---------- pacman en una pseudoterminal ----------
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b[=>78]")
+BARRA = re.compile(r"^(.*?)\s*\[[#\-o C]*\]\s+(\d+)%$")
+TAM = r"([\d.]+)\s*([KMGT]?i?B)"
+TOTAL = re.compile(r"^Total \(\s*(\d+)/\s*(\d+)\)\s+" + TAM + r"\s+" + TAM + r"/s\s+(\S+)$")
+ARCHIVO = re.compile(r"^(\S+)\s+" + TAM + r"\s+" + TAM + r"/s\s+(\S+)$")
+CONTADOR = re.compile(r"^\(\s*(\d+)/\s*(\d+)\)\s+(.*)$")
+UNIDADES = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4,
+            "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3}
+
+
+def bytes_de(num, unidad):
+    try:
+        return int(float(num) * UNIDADES.get(unidad, 1))
+    except ValueError:
+        return 0
+
+
+def en_terminal(cmd):
+    """Lanza cmd con stdout/stderr en una pseudoterminal de 160×40 (sin stdin: nunca hay preguntas).
+    No pasa a ser su terminal de control: pkexec no puede pedir la contraseña por texto, solo por el agente."""
+    maestro, esclavo = pty.openpty()          # openpty abre el esclavo con O_NOCTTY
+    try:
+        fcntl.ioctl(esclavo, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=esclavo, stderr=esclavo,
+                             env=dict(SIN_TRADUCIR, TERM="xterm-256color", COLUMNS="160"), close_fds=True)
+    except OSError:
+        os.close(maestro)
+        raise
+    finally:
+        os.close(esclavo)
+    return p, maestro
+
+
+def segmentos(maestro):
+    """Da (texto, es_barra, porcentaje) por cada trozo que pacman termina con \r o \n, sin códigos ANSI."""
+    dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    resto = ""
+    while True:
+        try:
+            datos = os.read(maestro, 65536)
+        except OSError:                       # EIO: ya no queda ningún proceso con la terminal abierta
+            datos = b""
+        if not datos:
+            break
+        resto += dec.decode(datos)
+        partes = re.split(r"[\r\n]", resto)
+        resto = partes.pop()
+        for parte in partes:
+            t = ANSI.sub("", parte).strip()
+            if t:
+                m = BARRA.match(t)
+                yield (m.group(1).strip(), True, int(m.group(2))) if m else (t, False, 0)
+    t = ANSI.sub("", resto + dec.decode(b"", final=True)).strip()
+    if t:
+        m = BARRA.match(t)
+        yield (m.group(1).strip(), True, int(m.group(2))) if m else (t, False, 0)
+
+
+class LectorPacman:
+    """Convierte lo que escribe pacman en el estado del trabajo (fase, progreso 0-100, descarga, paquete)."""
+
+    def __init__(self, est, tipo):
+        self.est, self.tipo = est, tipo
+        self.archivos = {}            # descarga sin barra Total (un solo paquete): nombre → [bajado, %]
+        self.con_total = False
+        self.en_registro = set()      # barras ya escritas en el registro
+        self.ultima_barra = {}        # clave → texto, para el registro si se corta antes del 100 %
+        self.pendientes = []          # líneas para el registro que esperan su turno
+
+    def fase(self, texto):
+        e = self.est
+        for marca, nombre, pct in FASES:
+            if texto.startswith(marca) or texto.startswith(":: " + marca):
+                if e["fase"] != nombre:
+                    e["fase"], e["hecho"], e["paquete"] = nombre, 0, ""
+                    self.pendientes += self.cerrar()   # barras de la fase anterior que no llegaron al 100 %
+                    self.ultima_barra = {}
+                e["progreso"] = max(e["progreso"], pct)
+                return True
+        return False
+
+    def descarga(self, bajado, pct, velocidad=None, restante=None, n=None, total=None):
+        e = self.est
+        d = e.setdefault("descarga", {"bajado": 0, "total": 0, "velocidad": 0, "restante": "", "archivos": 0,
+                                      "deArchivos": 0})
+        d["bajado"] = bajado
+        if not d["total"] and pct:
+            d["total"] = int(bajado * 100 / pct)
+        d["total"] = max(d["total"], bajado)          # «Total Download Size» viene redondeado
+        if velocidad is not None:
+            d["velocidad"] = velocidad
+        if restante is not None:
+            d["restante"] = "" if "-" in restante else restante
+        if n is not None:
+            d["archivos"], d["deArchivos"] = n, total
+            e["hecho"], e["total"] = n, total
+        e["progreso"] = max(e["progreso"], 6 + int(36 * min(100, pct) / 100))
+
+    def procesar(self, texto, barra, pct):
+        """Actualiza el estado; devuelve las líneas para el registro."""
+        linea = self.leer(texto, barra, pct)
+        salida, self.pendientes = self.pendientes + ([linea] if linea else []), []
+        return salida
+
+    def leer(self, texto, barra, pct):
+        e = self.est
+        if not barra:
+            if not self.fase(texto):
+                m = re.match(r"^Packages \((\d+)\)", texto)
+                if m:
+                    e["total"] = int(m.group(1))
+                m = re.match(r"^Total Download Size:\s+" + TAM, texto)
+                if m:
+                    self.descarga(0, 0)
+                    e["descarga"]["total"] = max(1, bytes_de(m.group(1), m.group(2)))
+                if "there is nothing to do" in texto:
+                    e["mensaje"] = "No había nada que actualizar."
+                m = CONTADOR.match(texto)
+                if m and e["fase"] == "Últimos ajustes":
+                    # Los ganchos (initramfs, módulos…): solo el paso, sin su nombre en inglés
+                    n, tot = int(m.group(1)), int(m.group(2))
+                    e["paquete"] = "Paso %d de %d" % (n, tot)
+                    e["progreso"] = max(e["progreso"], 95 + int(5 * n / max(1, tot)))
+                m = re.match(r"^(upgrading|installing|reinstalling|removing|downgrading) (\S+?)\.\.\.$", texto)
+                if m:                                       # sin barras (por si acaso)
+                    e["paquete"] = VERBOS[m.group(1)] + " " + m.group(2)
+            return texto
+
+        # ---- una barra ----
+        m = TOTAL.match(texto)
+        if m and e["fase"] == "Descargando paquetes":
+            self.con_total = True
+            self.descarga(bytes_de(m.group(3), m.group(4)), pct, bytes_de(m.group(5), m.group(6)),
+                          m.group(7), int(m.group(1)), int(m.group(2)))
+            e["paquete"] = ""
+            return self.registrar("Total", texto, pct)
+        m = ARCHIVO.match(texto)
+        if m:
+            if e["fase"] == "Descargando paquetes":
+                self.archivos[m.group(1)] = [bytes_de(m.group(2), m.group(3)), pct]
+                if not self.con_total:      # un solo archivo: pacman no dibuja la barra Total
+                    bajado = sum(b for b, _ in self.archivos.values())
+                    tot = (e.get("descarga") or {}).get("total") or 0
+                    hechos = sum(1 for _, x in self.archivos.values() if x >= 100)
+                    self.descarga(bajado, int(100 * bajado / tot) if tot else pct,
+                                  bytes_de(m.group(4), m.group(5)), m.group(6), hechos, e["total"] or len(self.archivos))
+                    e["paquete"] = ""
+            return self.registrar(m.group(1), texto, pct)
+        m = CONTADOR.match(texto)
+        if m:
+            n, tot, resto = int(m.group(1)), int(m.group(2)), m.group(3)
+            self.fase(resto)
+            partes = resto.split()
+            if partes and partes[0] in VERBOS and len(partes) > 1:
+                e["hecho"], e["total"] = n, tot
+                e["paquete"] = VERBOS[partes[0]] + " " + partes[1]
+                hecho = max(0, n - 1) + min(100, pct) / 100
+                e["progreso"] = max(e["progreso"], 45 + int(50 * hecho / max(1, tot)))
+            if partes and partes[0] in VERBOS:
+                return self.registrar(resto, texto, pct)
+            return self.registrar(resto + "#", texto, pct if n == tot else 0)   # comprobaciones: solo la última
+        return self.registrar(texto, texto, pct)
+
+    def registrar(self, clave, texto, pct):
+        self.ultima_barra[clave] = "%s  [%d%%]" % (texto, pct)
+        if pct >= 100 and clave not in self.en_registro:
+            self.en_registro.add(clave)
+            return self.ultima_barra[clave]
+        return ""
+
+    def cerrar(self):
+        """Barras que no llegaron al 100 % (se cortó a mitad): al registro tal como quedaron."""
+        quedan = [t for c, t in self.ultima_barra.items() if c not in self.en_registro]
+        self.en_registro.update(self.ultima_barra)
+        return quedan
 
 
 def versiones():
@@ -309,7 +494,7 @@ def trabajo(tipo, simular):
         # Root: systemd-inhibit puede bloquear siempre; LC_ALL para leer la salida en inglés
         cmd = ["pkexec", "/usr/bin/systemd-inhibit", "--what=shutdown:sleep:idle:handle-lid-switch",
                "--who=Actualizaciones", "--why=Actualizando el sistema", "--mode=block",
-               "/usr/bin/env", "LC_ALL=C.UTF-8", "/usr/bin/pacman", "-Syu", "--noconfirm", "--noprogressbar",
+               "/usr/bin/env", "LC_ALL=C.UTF-8", "/usr/bin/pacman", "-Syu", "--noconfirm",
                "--color", "never"]
     else:
         # fwupd pide su propia contraseña por polkit; no reinicia solo
@@ -317,63 +502,38 @@ def trabajo(tipo, simular):
                "--why=Actualizando el firmware", "--mode=block",
                "fwupdmgr", "update", "--assume-yes", "--no-reboot-check"]
 
-    ultimo_guardado = 0.0
     ultimas = []
     pidio_reinicio_fw = False
+    lector = LectorPacman(est, tipo)
     with open(registro, "w", encoding="utf-8") as log:
         log.write("# %s · %s\n# %s\n" % (time.strftime("%F %T"), tipo, " ".join(cmd)))
         log.flush()
         try:
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                 bufsize=1, env=SIN_TRADUCIR, errors="replace")
+            p, maestro = en_terminal(cmd)
         except OSError as e:
             fallo("No se pudo empezar: %s" % e)
             return 1
-        for linea in p.stdout:
-            log.write(linea)
-            log.flush()
-            l = linea.rstrip("\n")
-            s = l.strip()
-            if not s:
-                continue
+        ultimo_guardado = 0.0
+        for texto, barra, pct in segmentos(maestro):
             if est["estado"] == "clave":
                 est["estado"] = "corriendo"
                 est["fase"] = "Empezando"
-            ultimas = (ultimas + [s])[-6:]
-            est["ultimas"] = ultimas
-            for marca, fase, pct in FASES:
-                if s.startswith(marca) or s.startswith(":: " + marca):
-                    est["fase"], est["progreso"], est["hecho"], est["paquete"] = fase, max(est["progreso"], pct), 0, ""
-            m = re.match(r"^Packages \((\d+)\)", s)
-            if m:
-                est["total"] = int(m.group(1))
-            if re.search(r"there is nothing to do", s):
-                est["mensaje"] = "No había nada que actualizar."
-            # Descargas (sin terminal, pacman escribe " paquete downloading...")
-            m = re.match(r"^(\S+) downloading\.\.\.$", s)
-            if m and est["total"]:
-                est["hecho"] += 1
-                est["paquete"] = m.group(1)
-                est["progreso"] = max(est["progreso"], 6 + int(36 * min(1, est["hecho"] / est["total"])))
-            # Instalación y ganchos: "( 3/334) upgrading mesa"
-            m = re.match(r"^\(\s*(\d+)/\s*(\d+)\)\s+(.*)$", s)
-            if m:
-                n, tot, resto = int(m.group(1)), int(m.group(2)), m.group(3)
-                partes = resto.split()
-                if partes and partes[0] in VERBOS and len(partes) > 1:
-                    est["hecho"], est["total"] = n, tot
-                    est["paquete"] = VERBOS[partes[0]] + " " + partes[1]
-                    est["progreso"] = max(est["progreso"], 45 + int(50 * n / max(1, tot)))
-                elif est["fase"] == "Últimos ajustes":
-                    # Los ganchos (initramfs, módulos…): solo el paso, sin su nombre en inglés
-                    est["paquete"] = "Paso %d de %d" % (n, tot)
-                    est["progreso"] = max(est["progreso"], 95 + int(5 * n / max(1, tot)))
-            if tipo == "firmware" and re.search(r"reboot|restart", s, re.I):
+            lineas = lector.procesar(texto, barra, pct)
+            if lineas:
+                log.write("\n".join(lineas) + "\n")
+                log.flush()
+            if not barra:
+                ultimas = (ultimas + [texto])[-6:]
+                est["ultimas"] = ultimas
+            if tipo == "firmware" and re.search(r"reboot|restart", texto, re.I):
                 pidio_reinicio_fw = True
             ahora = time.monotonic()
             if ahora - ultimo_guardado > 0.3:
                 escribir_json(TRABAJO, est)
                 ultimo_guardado = ahora
+        os.close(maestro)
+        for pendiente in lector.cerrar():
+            log.write(pendiente + "\n")
         rc = p.wait()
         log.write("# fin: código %d · %s\n" % (rc, time.strftime("%F %T")))
 
@@ -426,8 +586,15 @@ def trabajo(tipo, simular):
         avisar(prueba + "La actualización no terminó", est["mensaje"]
                + (" Reinicia cuando lo hayas revisado: se actualizó %s." % ", ".join(reiniciar) if reiniciar else ""),
                urgente=True)
-    if not simular:
-        revisar()
+    # Volver a buscar enseguida, aún con el cerrojo (así la barra no lanza otra revisión a la vez).
+    # También tras una prueba: no cambia nada del sistema, solo vuelve a consultar.
+    est["revisando"] = True
+    escribir_json(TRABAJO, est)
+    try:
+        revisar(forzar=True)
+    finally:
+        est["revisando"] = False
+        escribir_json(TRABAJO, est)
     return 0
 
 
@@ -452,33 +619,74 @@ FALSOS = [("linux", "7.2.14.arch1-1", "7.3.6.arch1-2"), ("nvidia-open", "615.78.
 def falso_despues(antes, modo):
     d = dict(antes)
     if modo in ("ok", "error"):
-        for n, _, a in (FALSOS if modo == "ok" else FALSOS[:2]):
-            d[n] = a
+        for n, _, _ in (FALSOS if modo == "ok" else FALSOS[:2]):
+            d[n] = antes.get(n, "") + "+prueba"    # siempre distinta (las versiones falsas ya pueden ser las reales)
     return d
 
 
 def falso(tipo, modo):
-    p = lambda t, pausa=0.25: (print(t, flush=True), time.sleep(pausa))
+    """Imita a pacman en una terminal (barras con \r y códigos de cursor), con tiempos parecidos a los reales."""
+    w = lambda t, pausa=0.0: (sys.stdout.write(t), sys.stdout.flush(), time.sleep(pausa))
+    p = lambda t, pausa=0.25: w(t + "\r\n", pausa)
+
+    def barra(pct):
+        n = int(40 * pct / 100)
+        return "[%s%s] %3d%%" % ("#" * n, "-" * (40 - n), pct)
+
+    def tam(b):
+        for u, f in (("GiB", 1024 ** 3), ("MiB", 1024 ** 2), ("KiB", 1024)):
+            if b >= f:
+                return "%6.1f %s" % (b / f, u)
+        return "%6.1f   B" % b
+
     time.sleep(2.5)                            # «escribiendo la contraseña»
     if modo == "cancelar":
         sys.exit(126)
-    p(":: Synchronizing package databases...", 0.8)
-    p(" core downloading...")
-    p(" extra downloading...")
+    w("\x1b[?25l")
+    p(":: Synchronizing package databases...", 0.3)
+    for db in ("core", "extra"):
+        for pct in (0, 60, 100):
+            w(" %-44s %s  %s/s 00:00 %s\r" % (db, tam(pct * 1200), tam(400000), barra(pct)), 0.15)
+        w("\r\n")
     p(":: Starting full system upgrade...", 0.8)
     p("resolving dependencies...")
+    p("looking for conflicting packages...")
     p("")
     p("Packages (%d) %s" % (len(FALSOS), "  ".join("%s-%s" % (n, a) for n, _, a in FALSOS)))
-    p("Total Download Size:   512.00 MiB")
+    p("")
+    tamanos = [180, 6, 14, 30, 2, 1]           # MiB de cada paquete falso
+    total = sum(tamanos) * 1024 ** 2
+    p("Total Download Size:   %.2f MiB" % (total / 1024 ** 2))
+    p("Total Installed Size:  901.20 MiB")
+    p("")
     p(":: Proceed with installation? [Y/n] ")
     p(":: Retrieving packages...")
-    for n, _, a in FALSOS:
-        p(" %s-%s-x86_64 downloading..." % (n, a), 0.9)
-    p("checking keyring...")
-    p("checking package integrity...")
-    p("loading package files...")
-    p("checking for file conflicts...")
-    p("checking available disk space...")
+    # Descarga a ~25 MiB/s durante unos 10 s, como el multibar de pacman (sube el cursor y repinta)
+    bajado = [0] * len(FALSOS)
+    nombres = ["%s-%s-x86_64" % (n, a) for n, _, a in FALSOS]
+    for nombre in nombres[:5]:
+        p(" " + nombre, 0)
+    vel = 25 * 1024 ** 2
+    paso = 0.2
+    while sum(bajado) < total:
+        activos = [i for i in range(len(FALSOS)) if bajado[i] < tamanos[i] * 1024 ** 2][:5]
+        for i in activos:
+            bajado[i] = min(tamanos[i] * 1024 ** 2, bajado[i] + int(vel * paso / len(activos)))
+        w("\x1b[%dF" % (len(activos)), 0)
+        for i in activos:
+            pct = int(100 * bajado[i] / (tamanos[i] * 1024 ** 2))
+            w(" %-44s %s  %s/s 00:%02d %s\r\x1b[1E" % (nombres[i], tam(bajado[i]), tam(vel / len(activos)),
+                                                       0, barra(pct)), 0)
+        hechos = sum(1 for i in range(len(FALSOS)) if bajado[i] >= tamanos[i] * 1024 ** 2)
+        falta = (total - sum(bajado)) / vel
+        w(" Total (%2d/%d) %32s %s  %s/s 00:%02d %s\r" % (hechos, len(FALSOS), "", tam(sum(bajado)), tam(vel),
+                                                      int(falta), barra(int(100 * sum(bajado) / total))), paso)
+    w("\r\n")
+    for fase in ("checking keys in keyring", "checking package integrity", "loading package files",
+                 "checking for file conflicts", "checking available disk space"):
+        for i in range(len(FALSOS) + 1):
+            w("(%d/%d) %-64s %s\r" % (i, len(FALSOS), fase, barra(int(100 * i / len(FALSOS)))), 0.08)
+        w("\r\n")
     p(":: Processing package changes...")
     for i, (n, _, _) in enumerate(FALSOS, 1):
         if modo == "error" and i == 3:
@@ -486,11 +694,14 @@ def falso(tipo, modo):
             p("systemd: /usr/lib/ejemplo exists in filesystem")
             p("Errors occurred, no packages were upgraded.")
             sys.exit(1)
-        p("(%d/%d) upgrading %s" % (i, len(FALSOS), n), 1.2)
+        for pct in (0, 25, 50, 75, 100):
+            w("(%d/%d) upgrading %-54s %s\r" % (i, len(FALSOS), n, barra(pct)), 0.25)
+        w("\r\n")
     p(":: Running post-transaction hooks...")
     for i, h in enumerate(["Arming ConditionNeedsUpdate...", "Updating module dependencies...",
                            "Updating linux initcpios..."], 1):
         p("(%d/3) %s" % (i, h), 0.9)
+    w("\x1b[?25h")
     sys.exit(0)
 
 

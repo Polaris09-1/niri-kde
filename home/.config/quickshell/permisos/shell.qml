@@ -108,6 +108,8 @@ ShellRoot {
         if (!m) return ""
         var s = String(m).trim().replace(/\.$/, "")
         var r = /^Authentication is (?:needed|required) to run [`'‘"](.+)[`'’"] as the super user$/.exec(s)
+        // Panel de actualizaciones (actualizaciones.py): pkexec … systemd-inhibit … pacman -Syu
+        if (r && /\/pacman -Syu\b/.test(r[1])) return "Se necesita tu contraseña para actualizar el sistema."
         if (r) return "Se necesita tu contraseña para ejecutar «" + r[1] + "» como administrador."
         r = /^Authentication is (?:needed|required) to run [`'‘"](.+)[`'’"] as user (.+)$/.exec(s)
         if (r) return "Se necesita tu contraseña para ejecutar «" + r[1] + "» como el usuario " + r[2] + "."

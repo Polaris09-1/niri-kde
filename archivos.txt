@@ -43,6 +43,7 @@
 .local/bin/idioma-sesion.sh
 .local/bin/ajustes-acerca.py
 .local/bin/teclado-rgb.py
+.local/bin/actualizaciones.py
 .local/bin/espejo.sh
 .local/bin/grabar.sh
 .local/bin/galeria-abrir.sh

@@ -252,7 +252,10 @@ Scope {
 
     // Páginas del panel de estado: inicio | wifi | bluetooth | audio | sistema | energia
     property string pagina: "inicio"
-    readonly property var paginas: ["inicio", "wifi", "bluetooth", "audio", "sistema", "energia", "capturas", "nocturna"]
+    readonly property var paginas: ["inicio", "wifi", "bluetooth", "audio", "sistema", "energia", "capturas", "nocturna", "actualizaciones"]
+
+    // ===== Actualizaciones (pacman, AUR si hay helper, firmware): ~/.local/bin/actualizaciones.py =====
+    Actualizaciones { id: actualizaciones }
 
     // ===== Energía: luz nocturna (wlsunset), límite de carga (UPower) y modos (power-profiles-daemon) =====
     LuzNocturna { id: luz }
@@ -887,6 +890,17 @@ Scope {
         function ubicacionNocturna(lat: real, lon: real): string { luz.ponerUbicacion(lat, lon); return "ok" }
         function temperaturaNocturna(k: int): string { luz.ponerTemperatura(k); return String(luz.temperatura) }
         // Límite de carga: si | no | info
+        // Actualizaciones: estado (JSON), buscar ahora, y prueba simulada sin tocar el sistema (ok | cancelar | error)
+        function estadoActualizaciones(): string {
+            return JSON.stringify({ cuenta: actualizaciones.cuenta, aur: actualizaciones.cuentaAur, firmware: actualizaciones.cuentaFirmware,
+                                    revisando: actualizaciones.revisando, trabajo: actualizaciones.trabajo, reiniciar: actualizaciones.reiniciar })
+        }
+        function buscarActualizaciones(): string { actualizaciones.buscar(); return "buscando" }
+        function simularActualizacion(modo: string): string {
+            if (["ok", "cancelar", "error"].indexOf(modo) < 0) return "modo: ok | cancelar | error"
+            actualizaciones.iniciar("sistema", modo)
+            return "simulando " + modo
+        }
         function bateriaLimite(v: string): string {
             if (v === "si" || v === "no") limite.poner(v === "si")
             return JSON.stringify(limite.info())
@@ -1491,6 +1505,18 @@ Scope {
                                             NumberAnimation { duration: 120; easing.type: Easing.OutBack }
                                         }
 
+                                        // Actualizaciones: número, % mientras actualiza o ↻ si hay que reiniciar
+                                        Text {
+                                            visible: root.opc("barra.iconoActualizaciones", true)
+                                                && (actualizaciones.cuenta > 0 || actualizaciones.trabajando || actualizaciones.hayQueReiniciar)
+                                            text: actualizaciones.trabajando ? root.ic(0xF06B0) + " " + (actualizaciones.trabajo.progreso || 0) + "%"
+                                                : actualizaciones.hayQueReiniciar ? root.ic(0xF0709)
+                                                : root.ic(0xF06B0) + " " + actualizaciones.cuenta
+                                            font.family: root.fuente
+                                            font.pixelSize: actualizaciones.hayQueReiniciar && !actualizaciones.trabajando ? 15 : 12
+                                            font.bold: true
+                                            color: tema.primary
+                                        }
                                         Text {
                                             visible: root.opc("barra.iconoWifi", true)
                                             text: root.iconoWifi()
@@ -1606,6 +1632,7 @@ Scope {
                     : root.pagina === "energia" ? pagEnergia.implicitHeight
                     : root.pagina === "capturas" ? pagCapturas.implicitHeight
                     : root.pagina === "nocturna" ? pagNocturna.implicitHeight
+                    : root.pagina === "actualizaciones" ? pagActualizaciones.implicitHeight
                     : colEstado.implicitHeight)
                 Behavior on altoFinal {
                     enabled: panelEstado.p > 0.98
@@ -1670,6 +1697,32 @@ Scope {
                                 onClic: { root.panel = ""; root.ejecutar([Quickshell.env("HOME") + "/.local/bin/ajustes-abrir.sh"]) }
                             }
                             Boton { tema: tema; icono: root.ic(0xF0100); onClic: root.pagina = "capturas" }
+                            // Actualizaciones: globo con el número (o ↻ si hay que reiniciar)
+                            Boton {
+                                tema: tema
+                                icono: root.ic(actualizaciones.hayQueReiniciar ? 0xF0709 : 0xF06B0)
+                                onClic: root.pagina = "actualizaciones"
+                                Rectangle {
+                                    visible: actualizaciones.total > 0 || actualizaciones.trabajando
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.rightMargin: -2
+                                    anchors.topMargin: -2
+                                    height: 15
+                                    width: Math.max(15, txtGlobo.implicitWidth + 8)
+                                    radius: 7.5
+                                    color: tema.primary
+                                    Text {
+                                        id: txtGlobo
+                                        anchors.centerIn: parent
+                                        text: actualizaciones.trabajando ? "…" : actualizaciones.total > 99 ? "99+" : String(actualizaciones.total)
+                                        font.family: root.fuente
+                                        font.pixelSize: 9
+                                        font.bold: true
+                                        color: tema.primaryText
+                                    }
+                                }
+                            }
                             Boton { tema: tema; icono: root.ic(0xF0425); onClic: root.pagina = "energia" }
                         }
                     }
@@ -2236,6 +2289,21 @@ Scope {
                     y: 18
                     width: parent.width - 36
                     opacity: root.pagina === "nocturna" ? 1 : 0
+                    visible: opacity > 0.01
+                    Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    onAtras: root.pagina = "inicio"
+                }
+                PaginaActualizaciones {
+                    id: pagActualizaciones
+                    s: root
+                    tema: tema
+                    act: actualizaciones
+                    activa: root.panel === "estado" && root.pagina === "actualizaciones"
+                    x: 18 + (root.pagina === "actualizaciones" ? 0 : 40)
+                    y: 18
+                    width: parent.width - 36
+                    opacity: root.pagina === "actualizaciones" ? 1 : 0
                     visible: opacity > 0.01
                     Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     Behavior on opacity { NumberAnimation { duration: 120 } }

@@ -156,6 +156,8 @@ QtObject {
         { id: "barra.iconoWifi", s: "barra", g: "Píldoras", tipo: "interruptor", def: true, t: "Wi-Fi en la píldora de estado", p: "red icono" },
         { id: "barra.iconoVolumen", s: "barra", g: "Píldoras", tipo: "interruptor", def: true, t: "Volumen en la píldora de estado", p: "sonido icono" },
         { id: "barra.iconoBateria", s: "barra", g: "Píldoras", tipo: "interruptor", def: true, t: "Batería en la píldora de estado", p: "energia icono" },
+        { id: "barra.iconoActualizaciones", s: "barra", g: "Píldoras", tipo: "interruptor", def: true, t: "Actualizaciones en la píldora de estado",
+          a: "Cuántas hay, el porcentaje mientras se instalan y ↻ cuando hay que reiniciar.", p: "pacman update paquetes sistema reiniciar icono" },
 
         { id: "barra.esconderPC", s: "barra", g: "Pantalla completa", tipo: "interruptor", def: true, t: "Esconder la barra", a: "Baja al acercar el mouse al borde de arriba.", p: "ocultar fullscreen" },
         { id: "barra.altoSensor", s: "barra", g: "Pantalla completa", tipo: "deslizador", def: 3, min: 1, max: 12, paso: 1, unidad: " px", t: "Alto de la zona que la hace bajar", p: "sensor borde" },

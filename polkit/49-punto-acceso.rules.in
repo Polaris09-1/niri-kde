@@ -1,0 +1,14 @@
+// Ajustes → Red → Punto de acceso (niri-kde): deja que @USUARIO@, solo desde su sesión local activa,
+// inicie sin contraseña punto-acceso-ap0.service, que pone la interfaz ap0 en modo punto de acceso
+// (wpa_supplicant la devuelve a modo cliente cada vez que el hotspot se apaga). Nada más: ni pararlo,
+// ni recargarlo, ni otros servicios.
+// La instala install.sh (paso opcional) en /etc/polkit-1/rules.d/49-punto-acceso.rules
+// cambiando @USUARIO@ por el usuario que instala. Quitarla: sudo rm /etc/polkit-1/rules.d/49-punto-acceso.rules
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "punto-acceso-ap0.service" &&
+        action.lookup("verb") == "start" &&
+        subject.user == "@USUARIO@" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

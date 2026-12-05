@@ -14,6 +14,7 @@ Item {
     property var tema
     property bool activa: false
     property bool conAtras: true       // sin flecha cuando va dentro de la app de Ajustes
+    property bool conPuntoAcceso: true // fila del hotspot (Ajustes tiene su propia sección)
     signal atras()
 
     implicitHeight: col.implicitHeight
@@ -29,6 +30,7 @@ Item {
     property string mensaje: ""
     property string tipoMensaje: ""   // "info" | "ok" | "error"
     property string confirmarOlvidar: ""
+    property string compartir: ""     // fila desplegada: "" | "clave" | "qr" (VerClave.qml)
 
     // Para limpiar el perfil a medias si falla una clave nueva
     property string limpiarSsid: ""
@@ -41,8 +43,10 @@ Item {
         } else {
             w.elegida = ""
             w.confirmarOlvidar = ""
+            w.compartir = ""
         }
     }
+    onElegidaChanged: w.compartir = ""
 
     function refrescar(escanear) {
         pRadio.running = true
@@ -99,6 +103,7 @@ Item {
             var c = w.partir(l)
             var ssid = c[1] || ""
             if (ssid === "") return    // redes ocultas
+            if (c[4] === "ap0") return // lo que ve la interfaz del punto de acceso (y él mismo, "conectada")
             var seg = c[3] || ""
             var r = {
                 ssid: ssid,
@@ -250,7 +255,7 @@ Item {
         id: pLista
         environment: ({ LC_ALL: "C.UTF-8" })   // nmcli sin traducir: el código lee su salida en inglés
         property bool rescan: false
-        command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", rescan ? "yes" : "auto"]
+        command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,DEVICE", "device", "wifi", "list", "--rescan", rescan ? "yes" : "auto"]
         stdout: StdioCollector {
             onStreamFinished: w.procesarLista(text)
         }
@@ -404,7 +409,7 @@ Item {
         Flickable {
             visible: w.encendido && w.redes.length > 0
             width: parent.width
-            height: Math.min(listaRedes.implicitHeight, 330)
+            height: Math.min(listaRedes.implicitHeight, w.compartir === "qr" ? 560 : 330)
             contentHeight: listaRedes.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -515,7 +520,8 @@ Item {
                             x: 10
                             y: 50
                             width: parent.width - 20
-                            implicitHeight: fila.pideClave ? 40 : 34
+                            implicitHeight: fila.pideClave ? 40
+                                : acciones.height + (cargaClave.item ? cargaClave.item.implicitHeight + 10 : 0) + 2
                             visible: fila.abierta
 
                             // --- Red nueva con clave: campo + ojito + Conectar ---
@@ -606,8 +612,10 @@ Item {
                             }
 
                             // --- Red guardada o conectada: acciones ---
-                            Row {
+                            Flow {
+                                id: acciones
                                 visible: !fila.pideClave
+                                width: parent.width
                                 spacing: 6
 
                                 BotonTexto {
@@ -626,9 +634,24 @@ Item {
                                     onClic: w.confirmarOlvidar = fila.modelData.ssid
                                 }
                                 // Confirmación de "Olvidar"
+                                BotonTexto {
+                                    tema: w.tema
+                                    fuente: w.s.fuente
+                                    visible: fila.guardada && w.confirmarOlvidar !== fila.modelData.ssid
+                                    texto: w.compartir === "clave" ? "Ocultar contraseña" : "Contraseña"
+                                    onClic: w.compartir = w.compartir === "clave" ? "" : "clave"
+                                }
+                                BotonTexto {
+                                    tema: w.tema
+                                    fuente: w.s.fuente
+                                    visible: fila.guardada && w.confirmarOlvidar !== fila.modelData.ssid
+                                    texto: w.compartir === "qr" ? "Ocultar QR" : "Compartir con QR"
+                                    onClic: w.compartir = w.compartir === "qr" ? "" : "qr"
+                                }
                                 Text {
                                     visible: w.confirmarOlvidar === fila.modelData.ssid
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 32
+                                    verticalAlignment: Text.AlignVCenter
                                     text: "¿Olvidar la red?"
                                     font.family: w.s.fuente
                                     font.pixelSize: 12
@@ -650,8 +673,43 @@ Item {
                                     onClic: w.olvidar(fila.modelData)
                                 }
                             }
+
+                            // Contraseña / QR: se crea al pedirlo y se destruye (con la clave) al cerrar
+                            Loader {
+                                id: cargaClave
+                                y: acciones.height + 10
+                                width: parent.width
+                                active: fila.abierta && fila.guardada && w.compartir !== ""
+                                sourceComponent: VerClave {
+                                    width: cargaClave.width
+                                    s: w.s
+                                    tema: w.tema
+                                    uuid: fila.modelData.uuids[0] || ""
+                                    conQr: w.compartir === "qr"
+                                }
+                            }
                         }
                     }
+                }
+            }
+        }
+
+        // Punto de acceso (compacto; en Ajustes → Red está completo)
+        Loader {
+            width: parent.width
+            active: w.activa && w.conPuntoAcceso && w.encendido
+            visible: active
+            sourceComponent: Column {
+                spacing: 6
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: w.s.alfa(w.tema.surfaceText, 0.1)
+                }
+                PuntoAcceso {
+                    width: parent.width
+                    s: w.s
+                    tema: w.tema
                 }
             }
         }

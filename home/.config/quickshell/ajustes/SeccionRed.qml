@@ -34,6 +34,7 @@ Column {
             tema: c.raiz.tema
             activa: true
             conAtras: false
+            conPuntoAcceso: false
         }
     }
 
@@ -141,6 +142,7 @@ Column {
     property var guardadas: []
     property string confirmarOlvidar: ""
     property string errorRed: ""
+    property string verClaveDe: ""     // uuid de la red guardada con la contraseña/QR a la vista
     Timer { id: finConfirmar; interval: 4000; onTriggered: c.confirmarOlvidar = "" }
     Process {
         id: pGuardadas
@@ -195,9 +197,14 @@ Column {
         }
         Repeater {
             model: c.guardadas
-            delegate: FilaSimple {
+            delegate: Column {
+            id: bloqueRed
+            required property var modelData
+            width: parent.width
+            spacing: 8
+            FilaSimple {
                 id: filaRed
-                required property var modelData
+                property var modelData: bloqueRed.modelData
                 raiz: c.raiz
                 t: filaRed.modelData.nombre
                 a: c.confirmarOlvidar === filaRed.modelData.uuid ? "Se borrará también su contraseña. Esto no se puede deshacer."
@@ -213,6 +220,14 @@ Column {
                 }
                 BotonTexto {
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: filaRed.modelData.tipo === "802-11-wireless"
+                    tema: c.raiz.tema
+                    fuente: c.raiz.fuente
+                    texto: c.verClaveDe === filaRed.modelData.uuid ? "Ocultar" : "Contraseña y QR"
+                    onClic: c.verClaveDe = c.verClaveDe === filaRed.modelData.uuid ? "" : filaRed.modelData.uuid
+                }
+                BotonTexto {
+                    anchors.verticalCenter: parent.verticalCenter
                     tema: c.raiz.tema
                     fuente: c.raiz.fuente
                     peligro: c.confirmarOlvidar === filaRed.modelData.uuid
@@ -224,6 +239,32 @@ Column {
                     }
                 }
             }
+            // Contraseña y QR: se crea al pedirlo y se destruye (con la clave) al ocultarlo
+            Loader {
+                width: parent.width
+                active: c.verClaveDe === bloqueRed.modelData.uuid
+                visible: active
+                sourceComponent: VerClave {
+                    s: c.raiz
+                    tema: c.raiz.tema
+                    uuid: bloqueRed.modelData.uuid
+                    conQr: true
+                }
+            }
+            }
+        }
+    }
+
+    // ===== Punto de acceso =====
+    Etiqueta { s: c.raiz; tema: c.raiz.tema; texto: "Punto de acceso" }
+    Ancla {
+        raiz: c.raiz
+        opId: "red.puntoAcceso"
+        PuntoAcceso {
+            width: parent.width
+            s: c.raiz
+            tema: c.raiz.tema
+            completo: true
         }
     }
 

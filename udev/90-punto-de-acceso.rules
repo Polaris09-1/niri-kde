@@ -1,0 +1,11 @@
+# Punto de acceso sin desconectar el Wi-Fi (niri-kde, Ajustes → Red → Punto de acceso).
+# Probado con Realtek RTL8852BE (rtw89_8852be): admite cliente + AP a la vez en el mismo canal,
+# pero NetworkManager no crea la segunda interfaz: la crea esta regla al cargar el driver.
+# La instala install.sh (paso opcional). Quitarla: sudo rm /etc/udev/rules.d/90-punto-de-acceso.rules
+# ap0 nace con su propia MAC (02: + el resto de la de la tarjeta, administrada localmente):
+# con la misma que wlp3s0 el kernel no deja levantarla ("nombre no único").
+# En las reglas de udev "$$" es un "$" literal y %k el nombre del phy (phy0).
+ACTION=="add", SUBSYSTEM=="ieee80211", KERNEL=="phy*", DRIVERS=="rtw89_8852be", RUN+="/bin/sh -c 'm=$$(cat /sys/class/ieee80211/%k/macaddress) && exec /usr/bin/iw phy %k interface add ap0 type __ap addr 02:$${m#*:}'"
+# NetworkManager no la toca hasta que la app la pida (nmcli device set ap0 managed yes):
+# así ninguna red guardada intenta conectarse por ap0.
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="ap0", ENV{NM_UNMANAGED}="1"

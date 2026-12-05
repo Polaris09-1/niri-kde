@@ -1,0 +1,20 @@
+#!/bin/sh
+# Deja ap0 lista como interfaz de punto de acceso (la usa ~/.local/bin/wifi-compartir.py
+# del escritorio). Necesaria porque wpa_supplicant devuelve ap0 a tipo "managed" cada vez
+# que se apaga el hotspot (también al suspender), y la tarjeta (rtw89_8852be) solo admite
+# una interfaz "managed": así ap0 ya no puede levantarse.
+# La lanza el servicio punto-acceso-ap0.service (root); la regla de polkit
+# 49-punto-acceso.rules deja al usuario iniciarlo sin contraseña. No recibe argumentos.
+set -eu
+PATH=/usr/bin
+if [ ! -e /sys/class/net/ap0 ]; then
+    # Si falta (p. ej. se borró), crearla como la regla udev: 02: + resto de la MAC
+    for p in /sys/class/ieee80211/phy*; do
+        [ "$(basename "$(readlink -f "$p/device/driver")")" = rtw89_8852be ] || continue
+        m=$(cat "$p/macaddress")
+        iw phy "$(basename "$p")" interface add ap0 type __ap addr "02:${m#*:}"
+    done
+    exit 0
+fi
+ip link set dev ap0 down
+iw dev ap0 set type __ap

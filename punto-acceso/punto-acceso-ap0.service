@@ -1,0 +1,6 @@
+[Unit]
+Description=Deja ap0 lista como punto de acceso (escritorio niri + Quickshell)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/punto-acceso-ap0

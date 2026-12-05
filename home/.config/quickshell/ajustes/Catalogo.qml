@@ -66,6 +66,8 @@ QtObject {
         { id: "avisos.pantallaCompleta", s: "avisos", g: "Pantalla completa", tipo: "elegir", def: "campanita", t: "Avisos normales",
           lista: [{ v: "campanita", t: "Campanita discreta" }, { v: "silencio", t: "Silencio total" }, { v: "completo", t: "Aviso completo" }],
           p: "pantalla completa notificaciones avisos silencio campanita video" },
+        { id: "avisos.puntoAcceso", s: "avisos", g: "Punto de acceso", tipo: "interruptor", def: true, t: "Avisar cuando un dispositivo se conecta o se desconecta",
+          p: "hotspot punto de acceso dispositivo conectado desconectado notificaciones" },
         { id: "niri.tp.perfil", s: "entrada", g: "Touchpad", tipo: "elegir", def: "adaptive", t: "Aceleración",
           lista: [{ v: "adaptive", t: "Adaptable" }, { v: "flat", t: "Plana" }], p: "perfil profile accel" },
         { id: "niri.tp.dwt", s: "entrada", g: "Touchpad", tipo: "interruptor", def: false, t: "Desactivar mientras escribes", p: "dwt palma" },
@@ -191,7 +193,8 @@ QtObject {
         // ---------- Red y Bluetooth (la pinta SeccionRed.qml) ----------
         { id: "red.wifi", s: "red", tipo: "libre", t: "Wi-Fi", p: "redes conectar contraseña" },
         { id: "red.actual", s: "red", tipo: "libre", t: "Conexión activa", p: "ip dns puerta enlace" },
-        { id: "red.guardadas", s: "red", tipo: "libre", t: "Redes guardadas", p: "olvidar conectar sola autoconectar" },
+        { id: "red.guardadas", s: "red", tipo: "libre", t: "Redes guardadas", p: "olvidar conectar sola autoconectar contraseña qr compartir" },
+        { id: "red.puntoAcceso", s: "red", tipo: "libre", t: "Punto de acceso", p: "hotspot compartir internet anclaje zona wifi qr" },
         { id: "red.oculta", s: "red", tipo: "libre", t: "Conectar a una red oculta", p: "wifi ssid" },
         { id: "red.avanzado", s: "red", tipo: "libre", t: "VPN, IP fija y proxy", p: "avanzado editor conexiones" },
         { id: "bt.activo", s: "red", tipo: "libre", t: "Bluetooth", p: "emparejar visible" },

@@ -118,6 +118,16 @@ for modulo in home/.config/quickshell/*/; do
     fi
 done
 
+# Notas privadas para Claude Code: CLAUDE.md y ~/.config/notas/ nunca suben (tienen rutas, planes y nombres privados).
+# Mira la carpeta y también lo que git ya tenga registrado (aunque se haya borrado de la carpeta).
+n="$( { find . -path ./.git -prune -o \( -name CLAUDE.md -o -path '*/.config/notas' -o -path '*/.config/notas/*' \) -print
+        git ls-files 2>/dev/null | grep -E '(^|/)CLAUDE\.md$|(^|/)\.config/notas(/|$)' | sed 's|^|./|'; } | sort -u | head -10)"
+if [ -n "$n" ]; then
+    echo "-- Notas privadas de Claude Code (CLAUDE.md o .config/notas/) dentro del repositorio:"
+    echo "$n" | sed 's/^/   /'
+    grave=1
+fi
+
 # Exclusiones privadas (opcional): ~/.config/sincronizar-excluir.txt, fuera del repositorio, un texto por línea.
 # Falla si alguno aparece en nombres de archivo o en el contenido. No muestra el texto buscado.
 EXCLUIR="$HOME/.config/sincronizar-excluir.txt"

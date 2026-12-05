@@ -98,28 +98,67 @@ Scope {
     // el fondo difuminado y el contador. Pasar el cursor por otra NO cambia nada.
     property string elegido: root.rutaEn(root.indice)
     // En la pestaña Wallhaven: el fondo bajo el cursor o el elegido de allí (su miniatura grande)
-    readonly property string vista: root.pestana === "wallhaven" && wallhaven.vistaRuta !== "" ? wallhaven.vistaRuta
+    readonly property string vista: (root.pestana === "wallhaven" || root.pestana === "adultos") && wallhaven.vistaRuta !== "" ? wallhaven.vistaRuta
                                   : root.pestana === "movimiento" && movimiento.vistaRuta !== "" ? movimiento.vistaRuta : root.elegido
 
-    // ===== Pestañas: "fondos" (carrusel) y "wallhaven" =====
+    // ===== Pestañas: "fondos" (carrusel), "wallhaven", "movimiento" y "adultos" (+18) =====
+    // +18 usa el mismo Wallhaven.qml con +18 encendido; la pestaña Wallhaven siempre va sin +18.
+    // +18 solo existe con «Sección +18» encendida en Personalizar, y Tab no entra en ella.
     property string pestana: "fondos"
     readonly property bool enFondos: root.pestana === "fondos"
     readonly property var ordenPestanas: ["fondos", "wallhaven", "movimiento"]
-    readonly property var nombresPestana: ({ fondos: "Mis fondos", wallhaven: "Wallhaven", movimiento: "En movimiento" })
+    readonly property var nombresPestana: ({ fondos: "Mis fondos", wallhaven: "Wallhaven", movimiento: "En movimiento", adultos: "+18" })
+    readonly property var pestanasVisibles: root.ordenPestanas.concat(wallhaven.seccion18 ? ["adultos"] : [])
+                                            .map(k => ({ k: k, n: root.nombresPestana[k] }))
     function siguientePestana(atras) {
         var i = root.ordenPestanas.indexOf(root.pestana)
-        return root.ordenPestanas[(i + (atras ? 2 : 1)) % 3]
+        if (i < 0) i = 1                                  // desde +18, como si fuera Wallhaven
+        var n = root.ordenPestanas.length
+        return root.ordenPestanas[(i + (atras ? n - 1 : 1)) % n]
     }
     function cambiarPestana(p) {
-        if (root.ordenPestanas.indexOf(p) < 0) return
+        if (root.ordenPestanas.indexOf(p) < 0 && !(p === "adultos" && wallhaven.seccion18)) return
+        var antes = root.pestana
+        root.desplegable = ""
         root.pestana = p
+        if (p === "adultos") wallhaven.entrar18()
+        else if (antes === "adultos") wallhaven.salir18()
         if (p === "wallhaven") wallhaven.activar()
         if (p === "movimiento") movimiento.activar()
         root.soltarTeclado()
     }
+    function ponerSeccion18(v) {
+        wallhaven.seccion18 = v
+        if (!v && root.pestana === "adultos") root.cambiarPestana("wallhaven")
+    }
+
+    // ===== Barra de arriba: desplegable abierto ("" | filtros | personalizar) =====
+    property string desplegable: ""
+    property Item huecoBuscador: null       // donde se cuelgan los buscadores de Wallhaven y En movimiento
+    property real bajoBarra: 0              // y del borde de abajo de la barra (para colocar lo de debajo)
+
+    // ===== «Sin animaciones» de Ajustes → Apariencia: las animaciones nuevas duran 0 =====
+    property bool sinAnimaciones: false
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/quickshell/ajustes/ajustes.json"
+        printErrors: false
+        onLoaded: { try { root.sinAnimaciones = JSON.parse(text())["niri.ap.anim"] === "no" } catch (e) { root.sinAnimaciones = false } }
+    }
+    function dur(ms) { return root.sinAnimaciones ? 0 : ms }
+
+    // ===== Mis fondos: buscar por el nombre (filtra la ruleta) =====
+    property string filtroNombre: ""
+    function normalizar(t) { return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[-_.]+/g, " ") }
+    function pasaFiltro(r) {
+        var f = root.normalizar(root.filtroNombre.trim())
+        if (f === "") return true
+        var b = r.slice(r.lastIndexOf("/") + 1)
+        var pto = b.lastIndexOf(".")
+        return root.normalizar(pto > 0 ? b.slice(0, pto) : b).indexOf(f) >= 0
+    }
     function cambiarFormato(f) { wallhaven.cambiarFormato(f) }      // Escritorio/Celular: uno solo para las 3 pestañas
     // Visor a pantalla completa de la pestaña a la vista
-    readonly property bool visorAbierto: (root.pestana === "wallhaven" && wallhaven.verGrande)
+    readonly property bool visorAbierto: ((root.pestana === "wallhaven" || root.pestana === "adultos") && wallhaven.verGrande)
                                          || (root.pestana === "movimiento" && movimiento.verGrande)
     function soltarTeclado() { teclado.forceActiveFocus() }
     property Item escenaItem: escena
@@ -198,6 +237,10 @@ Scope {
         }
         // Pestañas: fondos | wallhaven
         function pestana(p: string): string { root.cambiarPestana(p); return root.pestana }
+        // Barra de arriba: abrir un desplegable ("filtros" | "personalizar" | "-" para cerrarlo), buscar en Mis fondos, Sección +18
+        function menu(m: string): string { root.desplegable = m === "-" ? "" : m; return root.desplegable }
+        function filtrar(t: string): int { root.filtroNombre = t === "-" ? "" : t; return root.n }
+        function seccion18(si: string): string { root.ponerSeccion18(si === "si"); return JSON.stringify(root.pestanasVisibles.map(p => p.k)) }
         // Wallhaven (para probar): buscar texto ("-" = nada), estado, elegir el resultado i, descargar el elegido
         function whBuscar(t: string): void {
             root.cambiarPestana("wallhaven")
@@ -278,7 +321,7 @@ Scope {
         // Para probar: pulsa "Borrar" sobre el fondo elegido (la primera vez pregunta, la segunda lo manda a la papelera)
         function borrarElegido(): string { root.borrar(root.elegido); return root.porBorrar + "|" + root.aviso }
         // Para probar el candado: pulsa el chip +18 (pide la contraseña si no está desbloqueado)
-        function wh18(): void { wallhaven.cambiarAdultos() }
+        function wh18(): void { root.cambiarPestana(root.pestana === "adultos" ? "wallhaven" : "adultos") }
 
         // Para probar: forma actual de cada tarjeta visible, ordenadas de izquierda a derecha
         function tarjetas(): string {
@@ -323,6 +366,7 @@ Scope {
     }
 
     function cerrar() {
+        root.desplegable = ""
         wallhaven.bloquear18()          // +18 se apaga y la próxima vez vuelve a pedir la contraseña
         wallhaven.cerrarGrande()
         movimiento.cerrarGrande()
@@ -571,7 +615,7 @@ Scope {
         if (root.formato === "monitores") return root.encaja(r, root.selMon)
         return root.esVertical(r) === (root.formato === "celular")
     }
-    readonly property var lista: root.fondos.filter(r => root.deEsteFormato(r))
+    readonly property var lista: root.fondos.filter(r => root.deEsteFormato(r) && root.pasaFiltro(r))
     Timer {
         id: pedirMedidas
         interval: 80
@@ -594,10 +638,11 @@ Scope {
     }
     // Al cambiar de formato: al fondo actual si está en esta lista, si no al primero, sin animar el salto
     readonly property string claveLista: root.formato + "|" + (root.formato === "monitores" && root.selMon ? root.selMon.conector + " " + root.selMon.ancho + "x" + root.selMon.alto : "")
+                                         + "|" + root.filtroNombre
     onClaveListaChanged: {
         root.animar = false
         // La lista nueva se calcula aquí: el enlace de "lista" aún no se actualizó en este momento
-        var l = root.fondos.filter(r => root.deEsteFormato(r))
+        var l = root.fondos.filter(r => root.deEsteFormato(r) && root.pasaFiltro(r))
         var i = l.indexOf(root.actualAqui)
         root.objetivo = i >= 0 ? i : 0
         root.animar = true
@@ -1085,7 +1130,8 @@ Scope {
                     width: Math.min(parent.width - 80, 620)
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: root.formato === "monitores" ? (root.selMon ? "Ninguno de tus fondos tiene la forma de «" + root.selMon.nombre + "» (" + root.selMon.ancho + "×" + root.selMon.alto + "). Búscalos en Wallhaven o En movimiento con Monitores." : "No hay monitores encendidos.")
+                    text: root.filtroNombre.trim() !== "" ? "Ninguno de tus fondos se llama «" + root.filtroNombre.trim() + "»."
+                        : root.formato === "monitores" ? (root.selMon ? "Ninguno de tus fondos tiene la forma de «" + root.selMon.nombre + "» (" + root.selMon.ancho + "×" + root.selMon.alto + "). Búscalos en Wallhaven o En movimiento con Monitores." : "No hay monitores encendidos.")
                         : root.formato === "celular" ? "Aún no tienes fondos de celular. Búscalos en Wallhaven o En movimiento con el modo Celular: se guardan en Imágenes → wallpapers → celular."
                                        : "No hay fondos de escritorio en Imágenes → wallpapers."
                     color: c.surfaceText
@@ -1534,7 +1580,7 @@ Scope {
                     z: verGrande ? 10 : 0            // el visor tapa también pestañas y ayudas
                     raiz: root
                     c: root.colores
-                    activa: root.pestana === "wallhaven"
+                    activa: root.pestana === "wallhaven" || root.pestana === "adultos"
                     minimo: Math.round(ventana.width * root.escalaPantalla) + "x" + Math.round(ventana.height * root.escalaPantalla)
                     opacity: activa ? 1 : 0
                     visible: opacity > 0
@@ -1554,43 +1600,32 @@ Scope {
                     Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
 
-                // ----- Pestañas -----
-                Row {
-                    id: pestanas
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
-                    anchors.topMargin: 28 * root.u
-                    spacing: 6
-                    Repeater {
-                        model: [{ n: "Mis fondos", k: "fondos" }, { n: "Wallhaven", k: "wallhaven" }, { n: "En movimiento", k: "movimiento" }]
-                        delegate: Rectangle {
-                            id: pest
-                            required property var modelData
-                            readonly property bool activa: root.pestana === modelData.k
-                            width: textoPest.width + 36
-                            height: 36
-                            radius: 18
-                            color: activa ? c.primary : root.conAlfa(c.surface, zonaPest.containsMouse ? 0.9 : 0.7)
-                            border.color: root.conAlfa(c.primary, activa ? 1 : 0.5)
-                            Behavior on color { ColorAnimation { duration: 150 } }
-                            Text {
-                                id: textoPest
-                                anchors.centerIn: parent
-                                text: pest.modelData.n
-                                color: pest.activa ? c.primaryText : c.surfaceText
-                                font.pixelSize: 13
-                                font.bold: true
-                            }
-                            MouseArea {
-                                id: zonaPest
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.cambiarPestana(pest.modelData.k)
-                            }
-                        }
-                    }
+                // ----- Clic fuera de un desplegable: lo cierra (y no llega a lo de debajo) -----
+                MouseArea {
+                    anchors.fill: parent
+                    z: 29
+                    visible: root.desplegable !== ""
+                    acceptedButtons: Qt.AllButtons
+                    onClicked: root.desplegable = ""
+                    onWheel: w => { w.accepted = true; root.desplegable = "" }
                 }
+
+                // ----- Barra de arriba: pestañas, buscador, Filtros, Personalizar y cerrar -----
+                BarraArriba {
+                    id: barraArriba
+                    z: 30
+                    raiz: root
+                    c: root.colores
+                    wh: wallhaven
+                    mv: movimiento
+                    x: 40
+                    y: Math.max(18, 24 * root.u)
+                    width: parent.width - 80
+                    opacity: root.visorAbierto ? 0 : 1
+                    visible: opacity > 0
+                    Component.onCompleted: root.huecoBuscador = barraArriba.hueco
+                }
+                Binding { target: root; property: "bajoBarra"; value: barraArriba.y + barraArriba.height }
 
                 // ----- Ayudas de teclado -----
                 Row {
@@ -1762,20 +1797,24 @@ Scope {
                 focus: true
                 Keys.onPressed: ev => {
                     // Visor de Wallhaven abierto: sus teclas primero (Esc lo cierra a él, no a la galería)
-                    if (root.pestana === "wallhaven" && wallhaven.verGrande) { wallhaven.teclaGrande(ev); return }
+                    if ((root.pestana === "wallhaven" || root.pestana === "adultos") && wallhaven.verGrande) { wallhaven.teclaGrande(ev); return }
                     if (root.pestana === "movimiento" && movimiento.verGrande) { movimiento.teclaGrande(ev); return }
+                    if (ev.key === Qt.Key_Escape && root.desplegable !== "") { root.desplegable = ""; ev.accepted = true; return }
                     if (ev.key === Qt.Key_Escape) { root.cerrar(); ev.accepted = true; return }
                     if (ev.key === Qt.Key_Tab || ev.key === Qt.Key_Backtab) {
                         root.cambiarPestana(root.siguientePestana(ev.key === Qt.Key_Backtab))
                         ev.accepted = true
                         return
                     }
-                    if (root.pestana === "wallhaven") { wallhaven.tecla(ev); return }
+                    if (root.pestana === "wallhaven" || root.pestana === "adultos") { wallhaven.tecla(ev); return }
                     if (root.pestana === "movimiento") { movimiento.tecla(ev); return }
                     if (ev.key === Qt.Key_Left) root.mover(-1)
                     else if (ev.key === Qt.Key_Right) root.mover(1)
                     else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) root.aplicarCentro()
                     else if (ev.key === Qt.Key_Delete) root.borrar(root.elegido)
+                    // Escribir cualquier letra (o /) lleva al buscador de arriba: filtra por el nombre
+                    else if (ev.text && ev.text.length === 1 && ev.text >= " " && !(ev.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
+                        barraArriba.escribir(ev.text)
                     else return
                     ev.accepted = true
                 }

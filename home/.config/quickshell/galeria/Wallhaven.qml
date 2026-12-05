@@ -72,7 +72,32 @@ Item {
         wh.pidiendoClave18 = false
         campo18.text = ""
         wh.raiz.soltarTeclado()
+        if (wh.en18 && !wh.adultos) wh.raiz.cambiarPestana("wallhaven")
     }
+    // La pestaña +18 es esta misma con +18 encendido; la de Wallhaven, siempre sin +18.
+    // Sin la clave abre la Cuenta; sin la contraseña de las últimas 2 h, la pide. Mientras, no se ve nada.
+    property bool en18: false
+    readonly property bool bloqueada: wh.en18 && !wh.adultos
+    function entrar18() {
+        wh.en18 = true
+        if (wh.modo === "favoritos") wh.modo = "buscar"         // en +18: Wallhaven o Descargados
+        if (!wh.hayClave) { wh.motivoClave = ""; wh.cuentaAbierta = true; wh.enfocarClave(); return }
+        if (!wh.adultos) wh.cambiarAdultos()
+        else wh.buscar()
+    }
+    function salir18() {
+        wh.en18 = false
+        wh.pidiendoClave18 = false
+        wh.cuentaAbierta = false
+        campo18.text = ""
+        if (wh.adultos) { wh.adultos = false; wh.buscar() }
+    }
+    // Filtros activos (distintos de los de fábrica), para el número del botón «Filtros»
+    readonly property int numFiltros: (wh.modo !== "buscar" ? 1 : 0)
+        + (wh.modo === "buscar" ? (aj.whCategorias !== "110" ? 1 : 0) + (aj.whOrden !== "toplist" ? 1 : 0) + (aj.whSoloGrandes ? 0 : 1) : 0)
+        + (aj.whFormato !== "escritorio" ? 1 : 0)
+        + (wh.en18 && !aj.whDifuminar ? 1 : 0)
+    function cerrarMenu() { wh.raiz.desplegable = "" }
     function comprobar18(t) {
         if (wh.verificando18 || t.length === 0) return
         wh.error18 = ""
@@ -188,10 +213,6 @@ Item {
         wh.modo = m
         wh.buscar()
     }
-    readonly property var nombresModo: ({ buscar: "Buscar", favoritos: "★ Favoritos", descargados: "Descargados" })
-    // Pantallas estrechas: las vistas de arriba a la izquierda, abreviadas, para no pisar las pestañas del centro
-    readonly property bool estrecho: wh.width < 1400
-    readonly property var nombresCortos: ({ buscar: "Buscar", favoritos: "★", descargados: "⇩" })
 
     // ===== Favoritos (solo sus datos; los guarda wallhaven.py en un archivo privado) =====
     readonly property string archivoFavs: Quickshell.env("HOME") + "/.local/state/galeria/wallhaven-favoritos.json"
@@ -343,8 +364,12 @@ Item {
             property bool whSoloGrandes: true
             property string whFormato: "escritorio"     // escritorio | monitores | celular
             property bool whDifuminar: true             // miniaturas +18 difuminadas hasta pasar el cursor
+            property bool seccion18: false              // Personalizar → «Sección +18» (pestaña aparte)
         }
+        // Los órdenes que ya no se ofrecen (Todos, Relevancia) pasan a Destacados
+        onLoaded: if (["toplist", "date_added", "random"].indexOf(aj.whOrden) < 0) aj.whOrden = "toplist"
     }
+    property alias seccion18: aj.seccion18
 
     function activar() {
         if (!wh.yaBusco) wh.buscar()
@@ -745,207 +770,99 @@ Item {
         width: Math.min(wh.width - 80, 1760 * wh.u)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: Math.max(88 * wh.u, 64)   // en pantallas pequeñas, sin pegarse a las pestañas
+        anchors.topMargin: wh.raiz.bajoBarra + 4      // bajo la barra de arriba
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 96
 
-        // ----- Controles en dos filas (cada una pasa a otra línea solo si no cabe, p. ej. en pantallas pequeñas) -----
-        // 1: buscador, categorías, orden y mínimo · 2: formato (y monitor) y, juntos, +18 · Difuminar · Cuenta
-        Column {
-            id: controles
-            width: parent.width
-            spacing: 10
+        // Los filtros están en el desplegable «Filtros» de la barra de arriba (menuFiltros) y el buscador se cuelga
+        // de su centro (raiz.huecoBuscador). «controles» queda vacío para no mover lo que se ancla a él.
+        Item { id: controles; width: parent.width; height: 0 }
 
-          Flow {
-            id: fila1
-            width: parent.width
-            spacing: 18
-
-            // Buscador
-            Rectangle {
-                id: buscador
-                width: Math.max(260, Math.min(460 * wh.u, caja.width - filtros.width - 18))
-                height: 40
-                radius: 20
-                color: wh.raiz.conAlfa(wh.c.surface, 0.85)
-                border.color: wh.raiz.conAlfa(wh.c.primary, campo.activeFocus ? 1 : 0.5)
-                border.width: campo.activeFocus ? 2 : 1
+        // Buscador
+        Rectangle {
+            id: buscador
+            parent: wh.raiz.huecoBuscador
+            anchors.fill: parent
+            visible: wh.activa && parent !== null
+            opacity: wh.opacity
+            radius: 20
+            color: wh.raiz.conAlfa(wh.c.surface, 0.85)
+            border.color: wh.raiz.conAlfa(wh.c.primary, campo.activeFocus ? 1 : 0.5)
+            border.width: campo.activeFocus ? 2 : 1
+            Text {
+                id: lupa
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                text: "⌕"
+                color: wh.c.primary
+                font.pixelSize: 18
+                font.bold: true
+            }
+            TextInput {
+                id: campo
+                anchors.left: lupa.right
+                anchors.leftMargin: 10
+                anchors.right: borrar.left
+                anchors.rightMargin: wh.etiquetaId > 0 ? textoEtq.width + 32 : 6
+                anchors.verticalCenter: parent.verticalCenter
+                clip: true
+                color: wh.c.surfaceText
+                selectionColor: wh.c.primary
+                selectedTextColor: wh.c.primaryText
+                font.pixelSize: 14
+                maximumLength: 100
+                onTextEdited: wh.cambiarTexto(text)
+                Keys.onReturnPressed: { wh.texto = text; wh.buscar(); wh.raiz.soltarTeclado() }
+                Keys.onEnterPressed: { wh.texto = text; wh.buscar(); wh.raiz.soltarTeclado() }
+                Keys.onEscapePressed: wh.raiz.soltarTeclado()
+                Keys.onTabPressed: { wh.raiz.soltarTeclado(); wh.raiz.cambiarPestana(wh.raiz.siguientePestana(false)) }
+                Keys.onDownPressed: wh.raiz.soltarTeclado()
                 Text {
-                    id: lupa
-                    anchors.left: parent.left
-                    anchors.leftMargin: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "⌕"
-                    color: wh.c.primary
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-                TextInput {
-                    id: campo
-                    anchors.left: lupa.right
-                    anchors.leftMargin: 10
-                    anchors.right: borrar.left
-                    anchors.rightMargin: wh.etiquetaId > 0 ? textoEtq.width + 32 : 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    clip: true
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    visible: campo.text === ""
+                    text: wh.en18 ? "Buscar en +18 (en inglés)" : "Buscar en Wallhaven (en inglés: cat, city, forest…)"
                     color: wh.c.surfaceText
-                    selectionColor: wh.c.primary
-                    selectedTextColor: wh.c.primaryText
+                    opacity: 0.5
                     font.pixelSize: 14
-                    maximumLength: 100
-                    onTextEdited: wh.cambiarTexto(text)
-                    Keys.onReturnPressed: { wh.texto = text; wh.buscar(); wh.raiz.soltarTeclado() }
-                    Keys.onEnterPressed: { wh.texto = text; wh.buscar(); wh.raiz.soltarTeclado() }
-                    Keys.onEscapePressed: wh.raiz.soltarTeclado()
-                    Keys.onTabPressed: { wh.raiz.soltarTeclado(); wh.raiz.cambiarPestana("movimiento") }
-                    Keys.onDownPressed: wh.raiz.soltarTeclado()
-                    Text {
-                        anchors.fill: parent
-                        verticalAlignment: Text.AlignVCenter
-                        visible: campo.text === ""
-                        text: "Buscar (en inglés: cat, city, forest…)"
-                        color: wh.c.surfaceText
-                        opacity: 0.5
-                        font.pixelSize: 14
-                        elide: Text.ElideRight
-                    }
-                }
-                Text {
-                    id: borrar
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: campo.text !== ""
-                    text: "✕"
-                    color: wh.c.surfaceText
-                    font.pixelSize: 13
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { campo.text = ""; wh.cambiarTexto("") }
-                    }
-                }
-                // Buscando por una etiqueta exacta
-                Rectangle {
-                    visible: wh.etiquetaId > 0
-                    anchors.right: borrar.left
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: textoEtq.width + 16; height: 22; radius: 11
-                    color: wh.raiz.conAlfa(wh.c.primary, 0.2)
-                    border.color: wh.c.primary
-                    Text { id: textoEtq; anchors.centerIn: parent; text: "etiqueta"; color: wh.c.primary; font.pixelSize: 10; font.bold: true }
+                    elide: Text.ElideRight
                 }
             }
-
-            Row {
-                id: filtros
-                height: 40
-                spacing: 18
-                Row {
-                    visible: wh.modo === "buscar"
-                    spacing: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    Repeater {
-                        model: [{ n: "General", k: 0 }, { n: "Anime", k: 1 }, { n: "Personas", k: 2 }]
-                        delegate: Chip {
-                            required property var modelData
-                            texto: modelData.n
-                            activo: aj.whCategorias.charAt(modelData.k) === "1"
-                            onElegir: wh.cambiarCategoria(modelData.k)
-                        }
-                    }
-                }
-                Rectangle { visible: wh.modo === "buscar"; width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: wh.raiz.conAlfa(wh.c.surfaceText, 0.25) }
-                Row {
-                    visible: wh.modo === "buscar"
-                    spacing: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    Repeater {
-                        model: [{ n: "Todos", k: "favorites" }, { n: "Destacados", k: "toplist" }, { n: "Recientes", k: "date_added" },
-                                { n: "Aleatorio", k: "random" }, { n: "Relevancia", k: "relevance" }]
-                        delegate: Chip {
-                            required property var modelData
-                            texto: modelData.n
-                            activo: aj.whOrden === modelData.k
-                            // Relevancia solo tiene sentido con algo escrito
-                            apagado: modelData.k === "relevance" && wh.texto.trim() === ""
-                            onElegir: wh.cambiarOrden(modelData.k)
-                        }
-                    }
-                }
-                Rectangle { visible: wh.modo === "buscar"; width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: wh.raiz.conAlfa(wh.c.surfaceText, 0.25) }
-                Chip {
-                    visible: wh.modo === "buscar"
-                    anchors.verticalCenter: parent.verticalCenter
-                    texto: "Mínimo " + (wh.minimoAqui !== "" ? wh.minimoAqui.replace("x", "×") : "tu pantalla")
-                    activo: aj.whSoloGrandes
-                    onElegir: wh.cambiarGrandes()
+            Text {
+                id: borrar
+                anchors.right: parent.right
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                visible: campo.text !== ""
+                text: "✕"
+                color: wh.c.surfaceText
+                font.pixelSize: 13
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { campo.text = ""; wh.cambiarTexto("") }
                 }
             }
-          }
-
-          Flow {
-            id: fila2
-            width: parent.width
-            spacing: 18
-                Row {
-                    spacing: 6
-                    height: 30
-                    Repeater {
-                        model: wh.raiz.formatos
-                        delegate: Chip {
-                            required property var modelData
-                            texto: modelData.n
-                            activo: wh.formato === modelData.k
-                            onElegir: wh.raiz.cambiarFormato(modelData.k)
-                        }
-                    }
-                    // En Monitores: para cuál se busca
-                    ElegirMonitor { raiz: wh.raiz; paleta: wh.c; visible: wh.monitores; anchors.verticalCenter: parent.verticalCenter }
-                }
-                // Filtros de la cuenta, siempre juntos
-                Row {
-                    spacing: 6
-                    height: 30
-                Rectangle { visible: wh.hayClave; width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: wh.raiz.conAlfa(wh.c.surfaceText, 0.25) }
-                Item { visible: wh.hayClave; width: 6; height: 1 }
-                Chip {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: wh.hayClave
-                    texto: "+18"
-                    activo: wh.adultos
-                    onElegir: wh.cambiarAdultos()
-                }
-                Chip {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: wh.hayClave && wh.adultos
-                    texto: wh.expuesto ? "Difuminar · grabando o compartiendo" : "Difuminar"
-                    activo: aj.whDifuminar || wh.expuesto
-                    onElegir: {
-                        if (wh.expuesto) wh.raiz.avisar("Mientras grabas o compartes la pantalla, lo +18 siempre sale difuminado")
-                        else aj.whDifuminar = !aj.whDifuminar
-                    }
-                }
-                Chip {
-                    anchors.verticalCenter: parent.verticalCenter
-                    texto: "Cuenta"
-                    activo: wh.cuentaAbierta
-                    onElegir: {
-                        wh.motivoClave = ""
-                        wh.cuentaAbierta = !wh.cuentaAbierta
-                        if (wh.cuentaAbierta && !wh.hayClave) campoClave.forceActiveFocus()
-                        else wh.raiz.soltarTeclado()
-                    }
-                }
-                }
-          }
+            // Buscando por una etiqueta exacta
+            Rectangle {
+                visible: wh.etiquetaId > 0
+                anchors.right: borrar.left
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: textoEtq.width + 16; height: 22; radius: 11
+                color: wh.raiz.conAlfa(wh.c.primary, 0.2)
+                border.color: wh.c.primary
+                Text { id: textoEtq; anchors.centerIn: parent; text: "etiqueta"; color: wh.c.primary; font.pixelSize: 10; font.bold: true }
+            }
         }
+
 
         // ----- Cuadrícula de resultados -----
         Item {
             id: zonaRejilla
+            visible: !wh.bloqueada
             anchors.top: controles.bottom
             anchors.topMargin: 22
             anchors.left: parent.left
@@ -1183,6 +1100,7 @@ Item {
         // (sin hueco a la derecha). La vista tiene la forma del destino y recorta la imagen como el fondo.
         Item {
             id: panelVista
+            visible: !wh.bloqueada
             anchors.top: controles.bottom
             anchors.topMargin: 28
             anchors.right: parent.right
@@ -1635,24 +1553,134 @@ Item {
         }
     }
 
-    // ----- Vistas (a la izquierda de las pestañas): Buscar / ★ Favoritos / Descargados / ↻ -----
-    Row {
-        id: filaModos
-        x: caja.x
-        y: 28 * wh.u + 3
-        spacing: 6
-        Repeater {
-            model: ["buscar", "favoritos", "descargados"]
-            delegate: Chip {
-                required property string modelData
-                texto: (wh.estrecho ? wh.nombresCortos : wh.nombresModo)[modelData]
-                activo: wh.modo === modelData
-                onElegir: wh.cambiarModo(modelData)
-            }
+    // ----- Pestaña +18 sin desbloquear: no se ve nada de Wallhaven -----
+    Column {
+        visible: wh.bloqueada && !wh.pidiendoClave18 && !wh.cuentaAbierta
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 80, 520)
+        spacing: 16
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: wh.hayClave ? "La sección +18 está cerrada." : "La sección +18 necesita tu cuenta de Wallhaven."
+            color: wh.c.surfaceText
+            font.pixelSize: 16
+            font.bold: true
         }
-        Chip {
-            texto: wh.estrecho ? "↻" : "↻ Actualizar"
-            onElegir: wh.buscar()
+        Boton {
+            anchors.horizontalCenter: parent.horizontalCenter
+            principal: true
+            texto: wh.hayClave ? "Desbloquear" : "Poner la clave"
+            onPulsado: wh.entrar18()
+        }
+    }
+
+    // ----- Contenido del desplegable «Filtros» (lo muestra la barra de arriba) -----
+    // Las opciones de una sola elección cierran el desplegable; las que se suman (categorías, mínimo, difuminar) no.
+    component Seccion: Column {
+        property string titulo: ""
+        default property alias chips: flujo.data
+        width: parent ? parent.width : 300
+        spacing: 8
+        Text {
+            text: parent.titulo
+            color: wh.c.primary
+            font.pixelSize: 11
+            font.bold: true
+            font.letterSpacing: 2
+        }
+        Flow { id: flujo; width: parent.width; spacing: 6 }
+    }
+    property Component menuFiltros: Component {
+        Column {
+            width: parent ? parent.width : 380
+            spacing: 16
+            Seccion {
+                titulo: wh.en18 ? "ORIGEN" : "MOSTRAR"
+                Repeater {
+                    model: wh.en18 ? [{ n: "Wallhaven", k: "buscar" }, { n: "Descargados", k: "descargados" }]
+                                   : [{ n: "Resultados", k: "buscar" }, { n: "★ Favoritos", k: "favoritos" }, { n: "Descargados", k: "descargados" }]
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: wh.modo === modelData.k
+                        onElegir: { wh.cambiarModo(modelData.k); wh.cerrarMenu() }
+                    }
+                }
+            }
+            Seccion {
+                visible: wh.modo === "buscar"
+                titulo: "CATEGORÍA"
+                Repeater {
+                    model: [{ n: "General", k: 0 }, { n: "Anime", k: 1 }, { n: "Personas", k: 2 }]
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: aj.whCategorias.charAt(modelData.k) === "1"
+                        onElegir: wh.cambiarCategoria(modelData.k)
+                    }
+                }
+            }
+            Seccion {
+                visible: wh.modo === "buscar"
+                titulo: "ORDEN"
+                Repeater {
+                    model: [{ n: "Destacados", k: "toplist" }, { n: "Recientes", k: "date_added" }, { n: "Aleatorio", k: "random" }]
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: aj.whOrden === modelData.k
+                        onElegir: { wh.cambiarOrden(modelData.k); wh.cerrarMenu() }
+                    }
+                }
+            }
+            Seccion {
+                visible: wh.modo === "buscar"
+                titulo: "TAMAÑO"
+                Chip {
+                    texto: "Mínimo " + (wh.minimoAqui !== "" ? wh.minimoAqui.replace("x", "×") : "tu pantalla")
+                    activo: aj.whSoloGrandes
+                    onElegir: wh.cambiarGrandes()
+                }
+            }
+            // Hasta la fase 1b (chip del monitor en la barra), la forma se elige aquí
+            Seccion {
+                titulo: "FORMA"
+                Repeater {
+                    model: wh.raiz.formatos
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: wh.formato === modelData.k
+                        onElegir: { wh.raiz.cambiarFormato(modelData.k); if (modelData.k !== "monitores") wh.cerrarMenu() }
+                    }
+                }
+                ElegirMonitor { raiz: wh.raiz; paleta: wh.c; visible: wh.monitores }
+            }
+            Seccion {
+                visible: wh.en18
+                titulo: "CONTENIDO"
+                Chip {
+                    texto: wh.expuesto ? "Difuminar · grabando o compartiendo" : "Difuminar"
+                    activo: aj.whDifuminar || wh.expuesto
+                    onElegir: {
+                        if (wh.expuesto) wh.raiz.avisar("Mientras grabas o compartes la pantalla, lo +18 siempre sale difuminado")
+                        else aj.whDifuminar = !aj.whDifuminar
+                    }
+                }
+                Chip {
+                    texto: "Cuenta de Wallhaven"
+                    activo: wh.cuentaAbierta
+                    onElegir: {
+                        wh.cerrarMenu()
+                        wh.motivoClave = ""
+                        wh.cuentaAbierta = !wh.cuentaAbierta
+                        if (wh.cuentaAbierta && !wh.hayClave) campoClave.forceActiveFocus()
+                        else wh.raiz.soltarTeclado()
+                    }
+                }
+            }
         }
     }
 
@@ -1663,7 +1691,7 @@ Item {
         opacity: wh.pidiendoClave18 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
         anchors.right: caja.right
-        y: caja.y + controles.height + 8      // bajo las dos filas de filtros
+        y: caja.y + 8                         // bajo la barra de arriba
         z: 51
         width: Math.min(400, caja.width)
         height: col18.implicitHeight + 40
@@ -1757,7 +1785,7 @@ Item {
         opacity: wh.cuentaAbierta ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
         anchors.right: caja.right
-        y: caja.y + controles.height + 8      // bajo las dos filas de filtros
+        y: caja.y + 8                         // bajo la barra de arriba
         z: 50
         width: Math.min(460, caja.width)
         height: colCuenta.implicitHeight + 40
@@ -1784,7 +1812,7 @@ Item {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 text: wh.hayClave
-                      ? "Tu clave está guardada. El chip «+18» aparece junto a los filtros y empieza apagado cada vez que abres la galería."
+                      ? "Tu clave está guardada. Solo se usa en la pestaña +18."
                       : "Para ver fondos +18 hace falta una cuenta de Wallhaven (mayor de edad) con el contenido +18 activado en sus ajustes. Copia tu clave de API en wallhaven.cc → Settings → Account → API Key y pégala aquí. Se guarda solo en este equipo."
                 color: wh.c.surfaceText
                 opacity: 0.85
@@ -1810,7 +1838,7 @@ Item {
                     maximumLength: 64
                     Keys.onReturnPressed: wh.guardarClave(text)
                     Keys.onEnterPressed: wh.guardarClave(text)
-                    Keys.onEscapePressed: { wh.cuentaAbierta = false; text = ""; wh.raiz.soltarTeclado() }
+                    Keys.onEscapePressed: { wh.cuentaAbierta = false; text = ""; wh.raiz.soltarTeclado(); if (wh.en18 && !wh.adultos) wh.raiz.cambiarPestana("wallhaven") }
                     Text {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
@@ -1847,7 +1875,12 @@ Item {
                 }
                 Boton {
                     texto: "Cerrar"
-                    onPulsado: { wh.cuentaAbierta = false; campoClave.text = ""; wh.raiz.soltarTeclado() }
+                    onPulsado: {
+                        wh.cuentaAbierta = false; campoClave.text = ""; wh.raiz.soltarTeclado()
+                        if (wh.en18 && !wh.adultos) {
+                            if (wh.hayClave) wh.cambiarAdultos(); else wh.raiz.cambiarPestana("wallhaven")
+                        }
+                    }
                 }
             }
         }

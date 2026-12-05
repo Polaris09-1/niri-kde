@@ -436,21 +436,69 @@ Item {
         }
     }
 
-    // ----- Vistas (a la izquierda de las pestañas) -----
-    Row {
-        x: caja.x
-        y: 28 * mv.u + 3
-        spacing: 6
-        Repeater {
-            model: ["buscar", "favoritos", "descargados"]
-            delegate: Chip {
-                required property string modelData
-                texto: mv.nombresModo[modelData]
-                activo: mv.modo === modelData
-                onElegir: mv.cambiarModo(modelData)
+    // ----- Contenido del desplegable «Filtros» (lo muestra la barra de arriba) -----
+    readonly property int numFiltros: (mv.modo !== "buscar" ? 1 : 0)
+        + (mv.modo === "buscar" && mv.texto.trim() === "" && mv.etiqueta === "" && mv.ruta !== "/" ? 1 : 0)
+        + (mv.raiz.formato !== "escritorio" ? 1 : 0)
+    function cerrarMenu() { mv.raiz.desplegable = "" }
+    component Seccion: Column {
+        property string titulo: ""
+        default property alias chips: flujo.data
+        width: parent ? parent.width : 300
+        spacing: 8
+        Text {
+            text: parent.titulo
+            color: mv.c.primary
+            font.pixelSize: 11
+            font.bold: true
+            font.letterSpacing: 2
+        }
+        Flow { id: flujo; width: parent.width; spacing: 6 }
+    }
+    property Component menuFiltros: Component {
+        Column {
+            width: parent ? parent.width : 380
+            spacing: 16
+            Seccion {
+                titulo: "MOSTRAR"
+                Repeater {
+                    model: [{ n: "Resultados", k: "buscar" }, { n: "★ Favoritos", k: "favoritos" }, { n: "Descargados", k: "descargados" }]
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: mv.modo === modelData.k
+                        onElegir: { mv.cambiarModo(modelData.k); mv.cerrarMenu() }
+                    }
+                }
+            }
+            Seccion {
+                visible: mv.modo === "buscar" && !mv.celular
+                titulo: "SECCIÓN"
+                Repeater {
+                    model: mv.secciones
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: mv.texto.trim() === "" && mv.etiqueta === "" && mv.ruta === modelData.r
+                        onElegir: { mv.elegirSeccion(modelData.r); mv.cerrarMenu() }
+                    }
+                }
+            }
+            // Hasta la fase 1b (chip del monitor en la barra), la forma se elige aquí
+            Seccion {
+                titulo: "FORMA"
+                Repeater {
+                    model: mv.raiz.formatos
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: mv.raiz.formato === modelData.k
+                        onElegir: { mv.raiz.cambiarFormato(modelData.k); if (modelData.k !== "monitores") mv.cerrarMenu() }
+                    }
+                }
+                ElegirMonitor { raiz: mv.raiz; paleta: mv.c; visible: mv.raiz.formato === "monitores" }
             }
         }
-        Chip { texto: "↻ Actualizar"; onElegir: mv.buscar() }
     }
 
     Item {
@@ -458,21 +506,21 @@ Item {
         width: Math.min(mv.width - 80, 1760 * mv.u)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 88 * mv.u
+        anchors.topMargin: mv.raiz.bajoBarra + 4      // bajo la barra de arriba
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 96
 
-        Row {
-            id: controles
-            width: parent.width
-            spacing: 18
+        // Los filtros están en el desplegable «Filtros» de la barra de arriba (menuFiltros) y el buscador se cuelga
+        // de su centro (raiz.huecoBuscador). «controles» queda vacío para no mover lo que se ancla a él.
+        Item { id: controles; width: parent.width; height: 0 }
 
             Rectangle {
                 id: buscador
-                width: Math.max(240, Math.min(400 * mv.u, caja.width - filtros.width - 18))
-                height: 40
+                parent: mv.raiz.huecoBuscador
+                anchors.fill: parent
+                visible: mv.activa && parent !== null
                 radius: 20
-                opacity: mv.celular ? 0.5 : 1
+                opacity: mv.opacity * (mv.celular ? 0.5 : 1)
                 color: mv.raiz.conAlfa(mv.c.surface, 0.85)
                 border.color: mv.raiz.conAlfa(mv.c.primary, campo.activeFocus ? 1 : 0.5)
                 border.width: campo.activeFocus ? 2 : 1
@@ -504,14 +552,14 @@ Item {
                     Keys.onReturnPressed: { mv.buscar(); mv.raiz.soltarTeclado() }
                     Keys.onEnterPressed: { mv.buscar(); mv.raiz.soltarTeclado() }
                     Keys.onEscapePressed: mv.raiz.soltarTeclado()
-                    Keys.onTabPressed: { mv.raiz.soltarTeclado(); mv.raiz.cambiarPestana("fondos") }
+                    Keys.onTabPressed: { mv.raiz.soltarTeclado(); mv.raiz.cambiarPestana(mv.raiz.siguientePestana(false)) }
                     Keys.onDownPressed: mv.raiz.soltarTeclado()
                     Text {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
                         visible: campo.text === ""
                         elide: Text.ElideRight
-                        text: mv.celular ? "En celular solo están los más recientes" : "Buscar (en inglés: naruto, rain, car…)"
+                        text: mv.celular ? "En celular solo están los más recientes" : "Buscar fondos en movimiento (en inglés: naruto, rain…)"
                         color: mv.c.surfaceText
                         opacity: 0.5
                         font.pixelSize: 14
@@ -545,42 +593,6 @@ Item {
                 }
             }
 
-            Row {
-                id: filtros
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 18
-                Row {
-                    visible: mv.modo === "buscar" && !mv.celular
-                    spacing: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    Repeater {
-                        model: mv.secciones
-                        delegate: Chip {
-                            required property var modelData
-                            texto: modelData.n
-                            activo: mv.texto.trim() === "" && mv.etiqueta === "" && mv.ruta === modelData.r
-                            onElegir: mv.elegirSeccion(modelData.r)
-                        }
-                    }
-                }
-                Rectangle { visible: mv.modo === "buscar" && !mv.celular; width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: mv.raiz.conAlfa(mv.c.surfaceText, 0.25) }
-                Row {
-                    spacing: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    Repeater {
-                        model: mv.raiz.formatos
-                        delegate: Chip {
-                            required property var modelData
-                            texto: modelData.n
-                            activo: mv.raiz.formato === modelData.k
-                            onElegir: mv.raiz.cambiarFormato(modelData.k)
-                        }
-                    }
-                    // En Monitores: para cuál se busca (los vídeos son 16:9 o 9:16: según esté de pie o no)
-                    ElegirMonitor { raiz: mv.raiz; paleta: mv.c; visible: mv.raiz.formato === "monitores"; anchors.verticalCenter: parent.verticalCenter }
-                }
-            }
-        }
 
         // ----- Cuadrícula -----
         Item {

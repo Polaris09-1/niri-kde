@@ -79,12 +79,12 @@ if [ -f "$disenos" ]; then
     fi
 fi
 
-# Galería: en el repo «Difuminar» viene encendido y +18 apagado (+18 nunca se guarda; por si acaso se borra).
+# Galería: en el repo «Difuminar» viene encendido, «Sección +18» apagada y +18 apagado (+18 nunca se guarda; por si acaso se borra).
 # La clave de Wallhaven (~/.config/wallhaven/), las miniaturas ($XDG_RUNTIME_DIR) y lo descargado (~/Pictures)
 # no están en archivos.txt: nunca llegan aquí.
 galaj="$DEST/.config/quickshell/galeria/ajustes.json"
 if [ -f "$galaj" ]; then
-    if jq '.whDifuminar = true | del(.adultos, .wh18, .desbloqueado18)' "$galaj" > "$galaj.limpio"; then
+    if jq '.whDifuminar = true | .seccion18 = false | del(.adultos, .wh18, .desbloqueado18)' "$galaj" > "$galaj.limpio"; then
         mv -f "$galaj.limpio" "$galaj"
     else
         rm -f "$galaj" "$galaj.limpio"

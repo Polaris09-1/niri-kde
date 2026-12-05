@@ -4,23 +4,23 @@
     "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
     "logo": {
         "source": "arch",
-        "color": { "1": "#ecb6de", "2": "#b8cf93" },
+        "color": { "1": "#ddc0bd", "2": "#bbcac2" },
         "padding": { "top": 1, "left": 2, "right": 3 }
     },
     "display": {
         "separator": "  ",
         "color": {
-            "keys": "#ecb6de",
-            "title": "#b8cf93",
-            "separator": "#9a8d95",
-            "output": "#e9e0e3"
+            "keys": "#ddc0bd",
+            "title": "#bbcac2",
+            "separator": "#9b8e8c",
+            "output": "#e8e1e0"
         },
         "key": { "width": 13 },
         "size": { "binaryPrefix": "iec" },
         "percent": {
             "color": {
-                "green": "#ecb6de",
-                "yellow": "#b8cf93",
+                "green": "#ddc0bd",
+                "yellow": "#bbcac2",
                 "red": "#ffb4ab"
             }
         }
@@ -47,6 +47,6 @@
         },
         "break",
         // Muestras de la paleta del fondo (no los colores fijos de la terminal)
-        { "type": "custom", "format": "{##ecb6de}● {##dabfd1}● {##b8cf93}● {##ffb4ab}● {##5c3455}● {##574352}● {##354719}● {##9a8d95}●" }
+        { "type": "custom", "format": "{##ddc0bd}● {##d3c3c1}● {##bbcac2}● {##ffb4ab}● {##5d4846}● {##4f4443}● {##42504a}● {##9b8e8c}●" }
     ]
 }

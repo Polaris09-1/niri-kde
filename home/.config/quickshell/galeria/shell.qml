@@ -27,7 +27,7 @@ Scope {
     // la primera tarjeta y luego un salto, o tarjetas vacías
     property bool arrancando: false
     function revisarArranque() {
-        if (root.arrancando && root.actual !== "" && carpetaModelo.count > 0 && root.cacheLeida) root.abrir()
+        if (root.arrancando && root.actual !== "" && root.lista.length > 0 && root.cacheLeida && root.medidasListas) root.abrir()
     }
     // Sin fondos o sin fondo actual también se abre
     Timer { id: esperaArranque; interval: 500; onTriggered: if (root.arrancando) root.abrir() }
@@ -37,9 +37,17 @@ Scope {
     property string script: Quickshell.env("HOME") + "/.local/bin/wallpaper.sh"
     // Forma del carrusel según la distancia al centro (0, 1, 2, 3, 4 tarjetas), en px a 1920x1080.
     // Entre dos valores se interpola: cada tarjeta cambia de forma de manera continua al moverse.
-    readonly property var tablaX:          [0, 560, 793, 984, 1141]
-    readonly property var tablaAncho:      [760, 240, 195, 160, 130]
-    readonly property var tablaAlto:       [428, 320, 265, 215, 175]
+    // Celular: tarjetas de pie (9:16) y más juntas
+    readonly property bool celular: wallhaven.celular
+    readonly property var tablaX:          root.celular ? [0, 330, 500, 640, 760] : [0, 560, 793, 984, 1141]
+    readonly property var anchoBase:       root.celular ? [300, 150, 125, 105, 88] : [760, 240, 195, 160, 130]
+    readonly property var altoBase:        root.celular ? [533, 266, 222, 186, 156] : [428, 320, 265, 215, 175]
+    // En Monitores la tarjeta del centro tiene la forma de ese monitor (cabe en una caja algo más ancha que la de siempre)
+    readonly property real propCentro: root.formato === "monitores" && root.selMon ? root.selMon.ancho / root.selMon.alto : 0
+    readonly property var tablaAncho: root.propCentro > 0
+        ? [Math.min(anchoBase[0] * 1.15, altoBase[0] * root.propCentro)].concat(anchoBase.slice(1)) : anchoBase
+    readonly property var tablaAlto: root.propCentro > 0
+        ? [Math.min(altoBase[0], anchoBase[0] * 1.15 / root.propCentro)].concat(altoBase.slice(1)) : altoBase
     readonly property var tablaSesgo:      [0, 0.24, 0.24, 0.24, 0.24]
     readonly property var tablaRadio:      [26, 20, 18, 16, 14]
     readonly property var tablaOpacidad:   [1, 0.9, 0.62, 0.34, 0]
@@ -57,12 +65,13 @@ Scope {
     property bool aplicando: false
     property var comandoAplicar: []
     property string actual: ""              // fondo aplicado ahora
+    readonly property real escalaPantalla: ventana.screen && ventana.screen.devicePixelRatio > 0 ? ventana.screen.devicePixelRatio : 1
     readonly property real u: Math.max(0.5, Math.min(ventana.width / 1920, ventana.height / 1080))
     // ===== Carrusel infinito =====
     // "objetivo" es un índice SIN límite (… -1, 0, 1, 2 …); la tarjeta real es objetivo mod n.
     // Así, después del último viene el primero (y al revés) sin rebobinar: el carrusel solo
     // sigue avanzando. carrusel.pos persigue a objetivo con animación.
-    readonly property int n: carpetaModelo.count
+    readonly property int n: root.lista.length
     property int objetivo: 0
     property bool animar: true
     readonly property int indice: root.n > 0 ? root.mod(root.objetivo, root.n) : -1
@@ -70,13 +79,12 @@ Scope {
     readonly property int ranuras: Math.min(root.n, 2 * root.tarjetasPorLado + 1)
     // Ventana visible alrededor de pos: [pos - margen, pos - margen + ranuras)
     readonly property real margenVentana: Math.floor((root.ranuras - 1) / 2) + 0.5
-    property int version: 0                 // sube al cambiar la carpeta (get() no avisa)
     function mod(a, m) { return ((a % m) + m) % m }
     function tabla(t, a) {
         var i = Math.min(Math.floor(a), t.length - 2)
         return t[i] + (t[i + 1] - t[i]) * (a - i)
     }
-    function rutaEn(i) { root.version; return i >= 0 && i < carpetaModelo.count ? carpetaModelo.get(i, "filePath") : "" }
+    function rutaEn(i) { return i >= 0 && i < root.lista.length ? root.lista[i] : "" }
     function mover(paso) { if (root.n > 1) root.objetivo += paso }
     // Ir a la tarjeta i por el camino más corto (dando la vuelta si hace falta)
     function irA(i) {
@@ -89,7 +97,32 @@ Scope {
     // La tarjeta seleccionada (la del centro): de ella salen el título, la paleta,
     // el fondo difuminado y el contador. Pasar el cursor por otra NO cambia nada.
     property string elegido: root.rutaEn(root.indice)
-    property string vista: elegido
+    // En la pestaña Wallhaven: el fondo bajo el cursor o el elegido de allí (su miniatura grande)
+    readonly property string vista: root.pestana === "wallhaven" && wallhaven.vistaRuta !== "" ? wallhaven.vistaRuta
+                                  : root.pestana === "movimiento" && movimiento.vistaRuta !== "" ? movimiento.vistaRuta : root.elegido
+
+    // ===== Pestañas: "fondos" (carrusel) y "wallhaven" =====
+    property string pestana: "fondos"
+    readonly property bool enFondos: root.pestana === "fondos"
+    readonly property var ordenPestanas: ["fondos", "wallhaven", "movimiento"]
+    readonly property var nombresPestana: ({ fondos: "Mis fondos", wallhaven: "Wallhaven", movimiento: "En movimiento" })
+    function siguientePestana(atras) {
+        var i = root.ordenPestanas.indexOf(root.pestana)
+        return root.ordenPestanas[(i + (atras ? 2 : 1)) % 3]
+    }
+    function cambiarPestana(p) {
+        if (root.ordenPestanas.indexOf(p) < 0) return
+        root.pestana = p
+        if (p === "wallhaven") wallhaven.activar()
+        if (p === "movimiento") movimiento.activar()
+        root.soltarTeclado()
+    }
+    function cambiarFormato(f) { wallhaven.cambiarFormato(f) }      // Escritorio/Celular: uno solo para las 3 pestañas
+    // Visor a pantalla completa de la pestaña a la vista
+    readonly property bool visorAbierto: (root.pestana === "wallhaven" && wallhaven.verGrande)
+                                         || (root.pestana === "movimiento" && movimiento.verGrande)
+    function soltarTeclado() { teclado.forceActiveFocus() }
+    property Item escenaItem: escena
 
     property var paletas: ({})              // ruta -> colores de matugen
     property var fotogramas: ({})           // vídeo/GIF -> imagen fija (la saca fondo-fotograma.sh)
@@ -104,6 +137,7 @@ Scope {
     property var pal: paletas[vista] || null
 
     Colors { id: tema }
+    readonly property QtObject colores: c
 
     // Colores que se muestran: los del fondo elegido (animados)
     QtObject {
@@ -125,6 +159,11 @@ Scope {
     function conAlfa(col, a) { return Qt.rgba(col.r, col.g, col.b, a) }
 
     function bonito(nombre) {
+        // Descargado de Wallhaven: su código, tal cual
+        var w = /^wallhaven-([a-z0-9]+)$/.exec(nombre)
+        if (w) return "Wallhaven · " + w[1]
+        var mb = /^motionbgs-([a-z0-9-]+)$/.exec(nombre)
+        if (mb) nombre = mb[1]
         // Sin la marca de la web de descarga al final ("-moewalls-com")
         return nombre.replace(/(-mp4)?[-_]+\w+[-_]com$/i, "").replace(/[-_]+/g, " ")
             .split(" ").map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(" ")
@@ -139,25 +178,108 @@ Scope {
         }
         // Para probar: aplica la tarjeta i como si se hiciera clic en (x, y)
         function aplicar(i: int, x: int, y: int): void {
-            if (i < 0 || i >= carpetaModelo.count) return
-            root.aplicar(carpetaModelo.get(i, "filePath"), x, y)
+            if (i < 0 || i >= root.lista.length) return
+            root.aplicar(root.lista[i], x, y)
         }
         // Para probar: selecciona (centra) la tarjeta i, sin aplicar
         function elegir(i: int): void { root.irA(i) }
         // Para probar el carrusel infinito: avanza (+) o retrocede (-) varias tarjetas
         function mover(pasos: int): string { root.mover(pasos); return root.indice + " " + root.objetivo }
         function info(): string {
-            var l = []
-            for (var i = 0; i < carpetaModelo.count; i++) l.push(carpetaModelo.get(i, "filePath"))
-            return JSON.stringify({ abierto: root.abierto, actual: root.actual, fondos: l,
+            return JSON.stringify({ abierto: root.abierto, actual: root.actual, fondos: root.fondos, lista: root.lista, formato: root.formato,
+                                    medidas: Object.keys(root.medidas).length, pestana: root.pestana,
                                     indice: root.indice, objetivo: root.objetivo, pos: carrusel.pos,
                                     ranuras: root.ranuras, animada: previaAnim.info(), elegido: root.elegido,
                                     vista: root.vista, titulo: titulo.text, contador: contador.text,
                                     previa: (fondoAtras.usarA ? imgA : imgB).source.toString(),
                                     paleta: root.pal ? root.pal.primary : null,
                                     fotogramas: root.fotogramas, transicion: ajustesFondo.transicion,
-                                    duracion: ajustesFondo.duracion })
+                                    duracion: ajustesFondo.duracion, monitores: root.monitores, monSel: root.monSel, actualAqui: root.actualAqui })
         }
+        // Pestañas: fondos | wallhaven
+        function pestana(p: string): string { root.cambiarPestana(p); return root.pestana }
+        // Wallhaven (para probar): buscar texto ("-" = nada), estado, elegir el resultado i, descargar el elegido
+        function whBuscar(t: string): void {
+            root.cambiarPestana("wallhaven")
+            wallhaven.ponerTexto(t === "-" ? "" : t)
+            wallhaven.buscar()
+        }
+        function whInfo(): string {
+            return JSON.stringify({ texto: wallhaven.texto, buscando: wallhaven.buscando, error: wallhaven.error,
+                                    resultados: wallhaven.datos.length, pagina: wallhaven.pagina, ultima: wallhaven.ultima,
+                                    total: wallhaven.total, seleccion: wallhaven.seleccion, sobre: wallhaven.sobre,
+                                    elegido: wallhaven.elegido ? wallhaven.elegido.id : "", vista: root.vista,
+                                    previas: wallhaven.previas, descargando: wallhaven.descargando, aviso: wallhaven.aviso,
+                                    descargados: root.descargados, minimo: wallhaven.minimo,
+                                    miniaturas: wallhaven.datos.filter(d => d.mini !== "").length,
+                                    hayClave: wallhaven.hayClave, adultos: wallhaven.adultos,
+                                    expuesto: root.expuesto, grabando: root.grabando, compartiendo: root.compartiendo,
+                                    desbloqueado18: wallhaven.desbloqueado18, pidiendo18: wallhaven.pidiendoClave18,
+                                    error18: wallhaven.error18, modo: wallhaven.modo, etiquetaId: wallhaven.etiquetaId, favs: Object.keys(wallhaven.favs).length, formato: wallhaven.celular ? "celular" : "escritorio",
+                                    cuenta: wallhaven.cuentaAbierta, motivoClave: wallhaven.motivoClave })
+        }
+        // Panel de la cuenta (la clave nunca entra por aquí: solo se escribe en su campo)
+        function whCuenta(abrir: string): void {
+            wallhaven.cuentaAbierta = abrir === "si"
+            if (wallhaven.cuentaAbierta) wallhaven.enfocarClave()
+        }
+        function whElegir(i: int): void { wallhaven.seleccion = i }
+        function whVer(i: int): void { wallhaven.verIndice(i) }
+        function whDescargar(aplicar: string): void {
+            var p = root.escenaItem
+            wallhaven.descargar(aplicar === "si", p.width / 2, p.height / 2)
+        }
+        function whMas(): void { wallhaven.cargarMas() }
+        function whFormato(f: string): void { wallhaven.cambiarFormato(f) }
+        function whModo(m: string): void { wallhaven.cambiarModo(m) }
+        function whGrande(si: string): string { if (si === "si") wallhaven.abrirGrande(); else wallhaven.cerrarGrande(); return String(wallhaven.verGrande) }
+        function whZoom(): string { wallhaven.zoom = !wallhaven.zoom; return String(wallhaven.zoom) }
+        function whEtiquetas(): string { var it = wallhaven.item; return JSON.stringify(it ? wallhaven.etiquetasDe(it) : []) }
+        function whBuscarEtiqueta(n: int): string {
+            var l = wallhaven.etiquetasDe(wallhaven.item)
+            if (n < 0 || n >= l.length) return "no hay"
+            wallhaven.buscarEtiqueta(l[n])
+            return l[n].nombre
+        }
+        // En movimiento (MotionBGS)
+        function mvBuscar(t: string): void { root.cambiarPestana("movimiento"); movimiento.ponerTexto(t === "-" ? "" : t); movimiento.buscar() }
+        function mvSeccion(r: string): void { root.cambiarPestana("movimiento"); movimiento.elegirSeccion(r) }
+        function mvModo(m: string): void { root.cambiarPestana("movimiento"); movimiento.cambiarModo(m) }
+        function mvElegir(i: int): void { movimiento.seleccion = i }
+        function mvSobre(i: int): void { movimiento.sobre = i }
+        function mvDescargar(aplicar: string): void {
+            var p = escena
+            movimiento.descargar(aplicar === "si", p.width / 2, p.height / 2)
+        }
+        function mvGrande(si: string): string { if (si === "si") movimiento.abrirGrande(); else movimiento.cerrarGrande(); return String(movimiento.verGrande) }
+        function mvEtiqueta(n: int): string {
+            var p = movimiento.previaDe(movimiento.item)
+            if (!p || n < 0 || n >= p.etiquetas.length) return "no hay"
+            movimiento.buscarEtiqueta(p.etiquetas[n])
+            return p.etiquetas[n].nombre
+        }
+        function mvFav(i: int): string { var d = movimiento.datos[i]; if (d) movimiento.alternarFav(d.id); return JSON.stringify(movimiento.favs) }
+        function mvInfo(): string {
+            var it = movimiento.item
+            return JSON.stringify({ modo: movimiento.modo, ruta: movimiento.ruta, rutaActual: movimiento.rutaActual,
+                                    texto: movimiento.texto, etiqueta: movimiento.etiqueta, buscando: movimiento.buscando,
+                                    error: movimiento.error, resultados: movimiento.datos.length, pagina: movimiento.pagina,
+                                    ultima: movimiento.ultima, miniaturas: movimiento.datos.filter(d => d.mini).length,
+                                    seleccion: movimiento.seleccion, sobre: movimiento.sobre, item: it ? it.id : "",
+                                    previa: it ? movimiento.previaDe(it) : null, descargando: movimiento.descargando,
+                                    aviso: movimiento.aviso, descargadosMb: root.descargadosMb, vista: root.vista,
+                                    verGrande: movimiento.verGrande, celular: movimiento.celular, favs: Object.keys(movimiento.favs).length })
+        }
+        // Monitores: elegir uno (conector), "Igual que el escritorio", sacar los colores de él
+        function monitor(conector: string): string { root.monSel = conector; return root.monSel }
+        function igualQueEscritorio(): void { root.igualQueEscritorio(root.selMon) }
+        function coloresDe(conector: string): void { root.elegirColores(root.monitores.find(m => m.conector === conector) || null) }
+        function whFav(i: int): string { var d = wallhaven.datos[i]; if (d) wallhaven.alternarFav(d.id); return JSON.stringify(wallhaven.favs) }
+        // Para probar: pulsa "Borrar" sobre el fondo elegido (la primera vez pregunta, la segunda lo manda a la papelera)
+        function borrarElegido(): string { root.borrar(root.elegido); return root.porBorrar + "|" + root.aviso }
+        // Para probar el candado: pulsa el chip +18 (pide la contraseña si no está desbloqueado)
+        function wh18(): void { wallhaven.cambiarAdultos() }
+
         // Para probar: forma actual de cada tarjeta visible, ordenadas de izquierda a derecha
         function tarjetas(): string {
             var l = []
@@ -186,8 +308,8 @@ Scope {
         root.aplicando = false
         // Empieza en el fondo actual, sin animar el salto. Antes de "abierto": así la vista previa
         // recibe directamente esta tarjeta y no la primera de la lista
-        for (var i = 0; i < carpetaModelo.count; i++) {
-            if (carpetaModelo.get(i, "filePath") === root.actual) {
+        for (var i = 0; i < root.lista.length; i++) {
+            if (root.lista[i] === root.actualAqui) {
                 root.animar = false
                 root.objetivo = i
                 root.animar = true
@@ -201,11 +323,138 @@ Scope {
     }
 
     function cerrar() {
+        wallhaven.bloquear18()          // +18 se apaga y la próxima vez vuelve a pedir la contraseña
+        wallhaven.cerrarGrande()
+        movimiento.cerrarGrande()
         root.abierto = false
         esconder.restart()
     }
 
+    // ===== ¿Se ve la pantalla desde fuera? Grabación (grabar.sh) o pantalla compartida (niri: casts) =====
+    // Mientras tanto lo +18 de Wallhaven sale difuminado siempre (aunque «Difuminar» esté apagado o el cursor
+    // esté encima), también en la vista grande, y el visor no lo enseña. Se cuenta de más antes que de menos.
+    readonly property bool expuesto: root.grabando || root.compartiendo
+    property bool grabando: false
+    property bool compartiendo: false
+    FileView {
+        id: estadoGrabacion
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/grabacion/estado.json"
+        printErrors: false
+        onLoaded: { try { root.grabando = JSON.parse(text()).estado === "grabando" } catch (e) { root.grabando = false } }
+        onLoadFailed: root.grabando = false
+    }
+    // grabar.sh reemplaza el archivo de golpe (mv): se relee cada segundo en vez de vigilarlo
+    Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: estadoGrabacion.reload() }
+    Process {
+        id: pCasts
+        property bool otra: false
+        function pedir() { if (running) otra = true; else running = true }
+        command: ["niri", "msg", "-j", "casts"]
+        stdout: StdioCollector {
+            onStreamFinished: { try { root.compartiendo = JSON.parse(text).length > 0 } catch (e) {} }
+        }
+        onExited: if (otra) { otra = false; running = true }
+    }
+    // niri avisa de los casts en su flujo de eventos (CastsChanged, CastStartedOrChanged, CastStopped)
+    Process {
+        id: pEventos
+        running: true
+        command: ["niri", "msg", "-j", "event-stream"]
+        stdout: SplitParser { onRead: l => { if (l.indexOf('{"Cast') === 0) pCasts.pedir() } }
+        onRunningChanged: if (!running) relanzarEventos.start()
+    }
+    Timer { id: relanzarEventos; interval: 2000; onTriggered: { pEventos.running = true; pCasts.pedir() } }
+
+    // ===== Monitores (fondo-monitor.py): el fondo de cada uno y de cuál salen los colores =====
+    // El principal no tiene fondo propio: el suyo es el de Escritorio (el mismo sitio). Los demás pueden tener
+    // "Igual que el escritorio" o un fondo propio, que se recuerda por modelo al volver a conectarlos.
+    readonly property string fm: Quickshell.env("HOME") + "/.local/bin/fondo-monitor.py"
+    property var monitores: []              // [{conector, id, nombre, ancho, alto, vertical, principal, propio, colores}]
+    property string monSel: ""              // el elegido en el modo Monitores (el mismo en las 3 pestañas)
+    readonly property var selMon: root.monitores.find(m => m.conector === root.monSel) || null
+    readonly property bool monSelVertical: root.selMon !== null && root.selMon.vertical
+    readonly property var monColores: root.monitores.find(m => m.colores) || null
+    Process {
+        id: pMonitores
+        property bool otra: false
+        function pedir() { if (running) otra = true; else running = true }
+        command: [root.fm, "lista"]
+        environment: ({ LC_ALL: "C.UTF-8" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var l = []
+                try { l = JSON.parse(text).monitores || [] } catch (e) { return }
+                root.monitores = l
+                // Sin elegir (o desconectado): el primero que no es el principal; si no hay, el principal
+                if (!l.some(m => m.conector === root.monSel)) {
+                    var o = l.find(m => !m.principal) || l[0]
+                    root.monSel = o ? o.conector : ""
+                }
+            }
+        }
+        onExited: if (otra) { otra = false; running = true }
+    }
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/quickshell/fondo/por-monitor.json"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: pMonitores.pedir()
+        onLoaded: pMonitores.pedir()
+        onLoadFailed: pMonitores.pedir()
+    }
+    // Monitores conectados, girados o con otra resolución (también desde fuera: Ajustes, niri msg, IPC):
+    // se vuelven a leer para que la forma de las tarjetas y la búsqueda sigan al monitor
+    readonly property string firmaPantallas: Quickshell.screens.map(p => p.name + " " + p.width + "x" + p.height).join(",")
+    onFirmaPantallasChanged: pMonitores.pedir()
+    // El fondo que muestra un monitor: el suyo o el del escritorio
+    function rutaDeMonitor(m) { return m && m.propio ? m.propio.ruta : root.actual }
+    // ¿Lo muestra algún monitor? (no se deja borrar)
+    function enUso(r) { return r !== "" && (r === root.actual || root.monitores.some(m => m.propio && m.propio.ruta === r)) }
+    // ¿Tiene la forma del monitor? Hasta un 25 % de diferencia de proporción (16:9 sirve en 16:10, no en 4:3)
+    function encaja(r, m) {
+        if (!m) return false
+        var d = root.medidas[r]
+        if (!d || !d[0] || !d[1]) return root.esVertical(r) === m.vertical
+        return Math.abs(Math.log((d[0] / d[1]) / (m.ancho / m.alto))) < Math.log(1.25)
+    }
+    // Escritorio: horizontales · Monitores: los del monitor elegido · Celular: solo se guardan, nunca se aplican
+    readonly property var formatos: [{ n: "Escritorio", k: "escritorio" }, { n: "Monitores", k: "monitores" }, { n: "Celular", k: "celular" }]
+    readonly property string formato: wallhaven.formato
+    function puedeAplicar(ancho, alto) {
+        if (root.formato === "celular") return false
+        if (root.formato === "monitores") return root.selMon !== null
+        return !(alto > ancho)
+    }
+    // El fondo "actual" de lo que se está viendo: el del monitor elegido en Monitores
+    readonly property string actualAqui: root.formato === "monitores" ? root.rutaDeMonitor(root.selMon) : root.actual
+    readonly property string soloCelular: "Los de Celular son para tu teléfono: para un monitor usa Monitores"
+
+    function aplicarEnMonitor(m, ruta) {
+        root.aplicando = true
+        root.comandoMonitor = [root.fm, "poner", m.conector, ruta]
+        root.cerrar()
+        lanzarMonitor.restart()
+    }
+    property var comandoMonitor: []
+    Timer {
+        id: lanzarMonitor
+        interval: 230
+        onTriggered: Quickshell.execDetached(root.comandoMonitor)
+    }
+    function igualQueEscritorio(m) {
+        if (!m || m.principal || !m.propio) return
+        Quickshell.execDetached([root.fm, "poner", m.conector, "-"])
+        root.avisar("«" + m.nombre + "» vuelve a mostrar el fondo del escritorio")
+    }
+    function elegirColores(m) {
+        if (!m || m.colores) return
+        if (!m.principal && !m.propio) { root.avisar("Ponle antes un fondo propio: con «Igual que el escritorio» los colores ya son esos"); return }
+        Quickshell.execDetached([root.fm, "colores", m.principal ? "-" : m.conector])
+        root.avisar("Los colores del escritorio salen ahora del fondo de «" + m.nombre + "»")
+    }
+
     function aplicarCentro() {
+        if (root.formato === "celular") { root.avisar(root.soloCelular); return }
         var p = carrusel.mapToItem(escena, carrusel.width / 2, carrusel.height / 2)
         aplicar(root.elegido, p.x, p.y)
     }
@@ -213,6 +462,11 @@ Scope {
     // x, y: dónde se hizo clic (la transición del fondo nace ahí)
     function aplicar(ruta, x, y) {
         if (root.aplicando || ruta === "") return
+        if (root.formato === "celular") { root.avisar(root.soloCelular); return }
+        if (root.formato === "monitores") {
+            if (!root.selMon) return
+            if (!root.selMon.principal) { root.aplicarEnMonitor(root.selMon, ruta); return }
+        } else if (root.esVertical(ruta)) { root.avisar("Es un fondo vertical: para un monitor vertical usa Monitores"); return }
         root.aplicando = true
         root.comandoAplicar = [root.script, ruta, "-", String(Math.round(x)), String(Math.round(y))]
         // Primero se desvanece la galería, luego el fondo cambia con su transición
@@ -233,6 +487,8 @@ Scope {
         interval: 450
         onTriggered: {
             ventana.visible = false
+            // Una descarga de Wallhaven a medias: se espera a que termine (si no, quedaría cortada)
+            if (wallhaven.descargando !== "" || movimiento.descargando !== "") { restart(); return }
             Qt.quit()
         }
     }
@@ -255,8 +511,176 @@ Scope {
                       "*.mp4", "*.webm", "*.mkv", "*.mov", "*.gif", "*.MP4", "*.GIF"]
         showDirs: false
         sortField: FolderListModel.Name
-        onStatusChanged: { root.version++; root.leerCache() }
-        onCountChanged: { root.version++; root.leerCache(); root.revisarArranque() }
+        onStatusChanged: { root.armarLista(); root.leerCache() }
+        onCountChanged: { root.armarLista(); root.leerCache(); root.revisarArranque() }
+    }
+
+    // ===== Fondos descargados de Wallhaven (subcarpeta wallhaven/): van al final de la lista =====
+    readonly property string carpetaWh: root.carpeta + "/wallhaven"
+    FolderListModel {
+        id: whCarpetaModelo
+        folder: "file://" + root.carpetaWh
+        nameFilters: ["wallhaven-*.jpg", "wallhaven-*.png"]
+        showDirs: false
+        sortField: FolderListModel.Name
+        onStatusChanged: root.armarLista()
+        onCountChanged: root.armarLista()
+    }
+    // ===== Fondos en movimiento descargados de MotionBGS (subcarpeta motionbgs/) =====
+    readonly property string carpetaMb: root.carpeta + "/motionbgs"
+    FolderListModel {
+        id: mbCarpetaModelo
+        folder: "file://" + root.carpetaMb
+        nameFilters: ["motionbgs-*.mp4"]
+        showDirs: false
+        sortField: FolderListModel.Name
+        onStatusChanged: root.armarLista()
+        onCountChanged: root.armarLista()
+    }
+    property var descargadosMb: ({})        // slug -> ruta
+    property var extraMb: ({})
+    property int versionMb: 0
+    function refrescarMotion(id, ruta) {
+        var e = Object.assign({}, root.extraMb)
+        e[id] = ruta
+        root.extraMb = e
+        mbCarpetaModelo.folder = ""
+        mbCarpetaModelo.folder = "file://" + root.carpetaMb
+        root.armarLista()
+    }
+    // ===== Fondos de celular (Pictures/wallpapers/celular): solo en el modo Celular =====
+    readonly property string carpetaCel: root.carpeta + "/celular"
+    FolderListModel {
+        id: celCarpetaModelo
+        folder: "file://" + root.carpetaCel
+        nameFilters: carpetaModelo.nameFilters
+        showDirs: false
+        sortField: FolderListModel.Name
+        onStatusChanged: root.armarLista()
+        onCountChanged: root.armarLista()
+    }
+
+    // ===== Medidas: escritorio (horizontal o cuadrado) / celular (vertical) =====
+    property var medidas: ({})              // ruta -> [ancho, alto] (galeria-medidas.py, con caché)
+    property bool medidasListas: false
+    function esVertical(r) {
+        var m = root.medidas[r]
+        return m ? m[1] > m[0] : r.indexOf("/wallpapers/celular/") >= 0
+    }
+    function deEsteFormato(r) {
+        if (root.formato === "monitores") return root.encaja(r, root.selMon)
+        return root.esVertical(r) === (root.formato === "celular")
+    }
+    readonly property var lista: root.fondos.filter(r => root.deEsteFormato(r))
+    Timer {
+        id: pedirMedidas
+        interval: 80
+        onTriggered: {
+            if (pMedidas.running) { restart(); return }
+            if (root.fondos.length === 0) { root.medidasListas = true; root.revisarArranque(); return }
+            pMedidas.command = [Quickshell.env("HOME") + "/.local/bin/galeria-medidas.py"].concat(root.fondos)
+            pMedidas.running = true
+        }
+    }
+    Process {
+        id: pMedidas
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try { root.medidas = JSON.parse(text) } catch (e) {}
+                root.medidasListas = true
+                root.revisarArranque()
+            }
+        }
+    }
+    // Al cambiar de formato: al fondo actual si está en esta lista, si no al primero, sin animar el salto
+    readonly property string claveLista: root.formato + "|" + (root.formato === "monitores" && root.selMon ? root.selMon.conector + " " + root.selMon.ancho + "x" + root.selMon.alto : "")
+    onClaveListaChanged: {
+        root.animar = false
+        // La lista nueva se calcula aquí: el enlace de "lista" aún no se actualizó en este momento
+        var l = root.fondos.filter(r => root.deEsteFormato(r))
+        var i = l.indexOf(root.actualAqui)
+        root.objetivo = i >= 0 ? i : 0
+        root.animar = true
+    }
+
+    // ===== Borrar (a la papelera, con confirmación) =====
+    property string porBorrar: ""           // primer clic: espera el segundo 3 s
+    property string aviso: ""
+    function avisar(t) { root.aviso = t; quitarAviso.restart() }
+    Timer { id: quitarAviso; interval: 4000; onTriggered: root.aviso = "" }
+    Timer { id: esperaBorrar; interval: 3000; onTriggered: root.porBorrar = "" }
+    function borrar(ruta) {
+        if (ruta === "" || pBorrar.running) return
+        if (root.enUso(ruta)) { root.avisar("Es tu fondo actual: aplica otro antes de borrarlo"); return }
+        if (root.porBorrar !== ruta) {
+            root.porBorrar = ruta
+            esperaBorrar.restart()
+            return
+        }
+        root.porBorrar = ""
+        esperaBorrar.stop()
+        pBorrar.ruta = ruta
+        pBorrar.command = ["gio", "trash", "--", ruta]
+        pBorrar.running = true
+    }
+    onElegidoChanged: root.porBorrar = ""
+    Process {
+        id: pBorrar
+        property string ruta: ""
+        environment: ({ LC_ALL: "C.UTF-8" })
+        onExited: code => {
+            if (code !== 0) { root.avisar("No se pudo mandar a la papelera"); return }
+            // Que no vuelva a aparecer por la lista de recién descargados
+            var e = Object.assign({}, root.extraWh)
+            for (var k in e) if (e[k] === pBorrar.ruta) delete e[k]
+            root.extraWh = e
+            var em = Object.assign({}, root.extraMb)
+            for (var k2 in em) if (em[k2] === pBorrar.ruta) delete em[k2]
+            root.extraMb = em
+            root.avisar("Enviado a la papelera")
+            root.armarLista()
+        }
+    }
+
+    property var fondos: []                 // rutas de todos los fondos, en orden
+    property var descargados: ({})          // id de Wallhaven -> ruta
+    property int versionWh: 0
+    function armarLista() {
+        var l = [], d = {}
+        for (var i = 0; i < carpetaModelo.count; i++) l.push(carpetaModelo.get(i, "filePath"))
+        for (var j = 0; j < whCarpetaModelo.count; j++) {
+            var r = whCarpetaModelo.get(j, "filePath")
+            var m = /wallhaven-([a-z0-9]+)\.(jpg|png)$/.exec(r)
+            if (m) d[m[1]] = r
+            l.push(r)
+        }
+        // Una que se acaba de descargar puede llegar antes de que la carpeta avise
+        for (var k in root.extraWh) if (!d[k]) { d[k] = root.extraWh[k]; l.push(root.extraWh[k]) }
+        var dm = {}
+        for (var b = 0; b < mbCarpetaModelo.count; b++) {
+            var rm = mbCarpetaModelo.get(b, "filePath")
+            var mm = /motionbgs-([a-z0-9-]+)\.mp4$/.exec(rm)
+            if (mm) dm[mm[1]] = rm
+            l.push(rm)
+        }
+        for (var km in root.extraMb) if (!dm[km]) { dm[km] = root.extraMb[km]; l.push(root.extraMb[km]) }
+        root.descargadosMb = dm
+        root.versionMb++
+        for (var q = 0; q < celCarpetaModelo.count; q++) l.push(celCarpetaModelo.get(q, "filePath"))
+        if (JSON.stringify(l) !== JSON.stringify(root.fondos)) { root.fondos = l; pedirMedidas.restart() }
+        root.descargados = d
+        root.versionWh++
+        root.revisarArranque()
+    }
+    property var extraWh: ({})
+    // Tras una descarga: la carpeta puede no existir al arrancar (FolderListModel no la vería nacer)
+    function refrescarWallhaven(id, ruta) {
+        var e = Object.assign({}, root.extraWh)
+        e[id] = ruta
+        root.extraWh = e
+        whCarpetaModelo.folder = ""
+        whCarpetaModelo.folder = "file://" + root.carpetaWh
+        root.armarLista()
     }
 
     // ===== Fotogramas de vídeos/GIF (miniatura, vista previa y paleta) =====
@@ -274,6 +698,25 @@ Scope {
         onStatusChanged: root.leerCache()
         onCountChanged: root.leerCache()
     }
+    // Vídeos/GIF de todas las carpetas de la lista (la principal, motionbgs/ y celular/), con su fecha
+    function animados() {
+        var out = [], vistos = {}
+        for (var m of [carpetaModelo, mbCarpetaModelo, celCarpetaModelo]) {
+            for (var i = 0; i < m.count; i++) {
+                var r = m.get(i, "filePath")
+                if (!root.esAnimado(r) || vistos[r]) continue
+                vistos[r] = true
+                out.push({ r: r, t: m.get(i, "fileModified").getTime() })
+            }
+        }
+        // Recién descargados que la carpeta aún no ve (sin fecha: los resuelve el script)
+        for (var k in root.extraMb) {
+            var x = root.extraMb[k]
+            if (!vistos[x]) { vistos[x] = true; out.push({ r: x, t: Infinity }) }
+        }
+        return out
+    }
+    onFondosChanged: if (root.cacheLeida) root.leerCache()
     function leerCache() {
         if (carpetaModelo.status !== FolderListModel.Ready) return
         // Sin carpeta de caché (primera vez) no hay nada que leer: el script la crea
@@ -284,11 +727,12 @@ Scope {
                     hay[cacheModelo.get(j, "fileName")] = cacheModelo.get(j, "fileModified").getTime()
             }
             var copia = Object.assign({}, root.fotogramas), cambio = false
-            for (var i = 0; i < carpetaModelo.count; i++) {
-                var r = carpetaModelo.get(i, "filePath")
-                if (!root.esAnimado(r) || copia[r]) continue
+            var lista = root.animados()
+            for (var i = 0; i < lista.length; i++) {
+                var r = lista[i].r
+                if (copia[r]) continue
                 var nombre = Qt.md5(r) + ".jpg"
-                if (hay[nombre] !== undefined && hay[nombre] >= carpetaModelo.get(i, "fileModified").getTime()) {
+                if (hay[nombre] !== undefined && hay[nombre] >= lista[i].t) {
                     copia[r] = root.dirFotogramas + "/" + nombre
                     cambio = true
                 }
@@ -306,11 +750,7 @@ Scope {
         interval: 300
         onTriggered: {
             if (pFotogramas.running) { restart(); return }
-            var faltan = []
-            for (var i = 0; i < carpetaModelo.count; i++) {
-                var r = carpetaModelo.get(i, "filePath")
-                if (root.esAnimado(r) && !root.fotogramas[r]) faltan.push(r)
-            }
+            var faltan = root.animados().map(a => a.r).filter(r => !root.fotogramas[r])
             if (faltan.length === 0) return
             pFotogramas.command = ["sh", "-c",
                 'for f in "$@"; do printf "%s\\t%s\\n" "$f" "$("$HOME/.local/bin/fondo-fotograma.sh" "$f" 2>/dev/null)"; done',
@@ -491,10 +931,12 @@ Scope {
             // Clic en un hueco: cerrar. Rueda en cualquier parte: mover
             MouseArea {
                 anchors.fill: parent
-                onClicked: root.cerrar()
+                // En Wallhaven hay mucho más que tocar: un clic en un hueco solo suelta el buscador
+                onClicked: root.enFondos ? root.cerrar() : root.soltarTeclado()
             }
             property real acumulado: 0
             WheelHandler {
+                enabled: root.enFondos
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: ev => {
                     var v = Math.abs(ev.angleDelta.x) > Math.abs(ev.angleDelta.y) ? ev.angleDelta.x : ev.angleDelta.y
@@ -511,8 +953,12 @@ Scope {
                 width: Math.max(1, Math.round(root.anchoCentro))
                 height: Math.max(1, Math.round(root.altoCentro))
                 ruta: root.abierto && root.esAnimado(root.vista) ? root.vista : ""
-                anchoV: ventana.width > 0 ? Math.round(ventana.width) : 1920
-                altoV: ventana.height > 0 ? Math.round(ventana.height) : 1080
+                // Escritorio: la pantalla (la misma copia que usa el módulo fondo). Monitores: la de ese monitor
+                // (también la comparte con fondo). Celular: 720×1280, de pie.
+                anchoV: root.formato === "monitores" && root.selMon ? Math.round(root.selMon.ancho / 2) * 2
+                      : root.celular ? 720 : ventana.width > 0 ? Math.round(ventana.width) : 1920
+                altoV: root.formato === "monitores" && root.selMon ? Math.round(root.selMon.alto / 2) * 2
+                     : root.celular ? 1280 : ventana.height > 0 ? Math.round(ventana.height) : 1080
             }
             ShaderEffectSource {
                 id: fuenteVideo
@@ -532,8 +978,62 @@ Scope {
                     NumberAnimation { duration: 200 }
                 }
 
+                // ----- Monitores: cuál, si tiene fondo propio y de cuál salen los colores -----
+                Row {
+                    id: filaMonitores
+                    opacity: carrusel.opacity
+                    visible: carrusel.visible && root.formato === "monitores" && root.monitores.length > 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: encabezado.top
+                    anchors.bottomMargin: 10
+                    spacing: 12
+                    readonly property var m: root.selMon
+                    readonly property bool externo: m !== null && !m.principal
+                    ElegirMonitor { raiz: root; paleta: c; anchors.verticalCenter: parent.verticalCenter }
+                    Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: root.conAlfa(c.surfaceText, 0.25) }
+                    // El principal: su fondo es el de Escritorio (el mismo sitio)
+                    Text {
+                        visible: filaMonitores.m !== null && filaMonitores.m.principal
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Es el principal: su fondo es el de Escritorio"
+                        color: c.surfaceText
+                        opacity: 0.75
+                        font.pixelSize: 12
+                    }
+                    Repeater {
+                        model: filaMonitores.externo ? [{ n: "Igual que el escritorio", propio: false }, { n: "Fondo propio", propio: true }] : []
+                        delegate: Loader {
+                            required property var modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            sourceComponent: chipAjuste
+                            onLoaded: {
+                                item.texto = modelData.n
+                                item.activo = Qt.binding(() => !!(filaMonitores.m && filaMonitores.m.propio) === modelData.propio)
+                                item.elegir.connect(() => {
+                                    if (!modelData.propio) root.igualQueEscritorio(filaMonitores.m)
+                                    else root.avisar(filaMonitores.m.propio ? "Elige otro abajo y haz clic para cambiarlo" : "Elige un fondo abajo y haz clic en él para ponérselo")
+                                })
+                            }
+                        }
+                    }
+                    Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: root.conAlfa(c.surfaceText, 0.25) }
+                    // De qué monitor salen los colores del escritorio (por defecto, del principal)
+                    Loader {
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: chipAjuste
+                        onLoaded: {
+                            item.texto = Qt.binding(() => filaMonitores.m && filaMonitores.m.colores ? "✓ Los colores salen de aquí" : "Sacar los colores de aquí")
+                            item.activo = Qt.binding(() => !!(filaMonitores.m && filaMonitores.m.colores))
+                            item.elegir.connect(() => root.elegirColores(filaMonitores.m))
+                        }
+                    }
+                }
+
                 // ----- Encabezado: contador sobre la tarjeta del centro -----
                 Row {
+                    id: encabezado
+                    opacity: carrusel.opacity
+                    visible: carrusel.visible
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: carrusel.top
                     anchors.bottomMargin: 16 * root.u - root.margenSombra
@@ -556,12 +1056,40 @@ Scope {
                         Text {
                             id: contador
                             anchors.centerIn: parent
-                            text: (root.indice + 1) + " / " + root.n
+                            text: root.n > 0 ? (root.indice + 1) + " / " + root.n : "0"
                             color: c.primary
                             font.pixelSize: 11
                             font.bold: true
                         }
                     }
+                    // Escritorio / Celular (el mismo interruptor que en Wallhaven)
+                    Repeater {
+                        model: root.formatos
+                        delegate: Loader {
+                            required property var modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            sourceComponent: chipAjuste
+                            onLoaded: {
+                                item.texto = modelData.n
+                                item.activo = Qt.binding(() => root.formato === modelData.k)
+                                item.elegir.connect(() => wallhaven.cambiarFormato(modelData.k))
+                            }
+                        }
+                    }
+                }
+
+                // Sin fondos en este formato
+                Text {
+                    visible: root.enFondos && root.n === 0 && root.medidasListas
+                    anchors.centerIn: carrusel
+                    width: Math.min(parent.width - 80, 620)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: root.formato === "monitores" ? (root.selMon ? "Ninguno de tus fondos tiene la forma de «" + root.selMon.nombre + "» (" + root.selMon.ancho + "×" + root.selMon.alto + "). Búscalos en Wallhaven o En movimiento con Monitores." : "No hay monitores encendidos.")
+                        : root.formato === "celular" ? "Aún no tienes fondos de celular. Búscalos en Wallhaven o En movimiento con el modo Celular: se guardan en Imágenes → wallpapers → celular."
+                                       : "No hay fondos de escritorio en Imágenes → wallpapers."
+                    color: c.surfaceText
+                    font.pixelSize: 16
                 }
 
                 // ----- Carrusel infinito -----
@@ -575,6 +1103,9 @@ Scope {
                     anchors.right: parent.right
                     y: parent.height * 0.42 - height / 2
                     height: root.altoCentro + 2 * root.margenSombra
+                    opacity: root.enFondos ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                     property real pos: root.objetivo
                     Behavior on pos {
@@ -608,7 +1139,7 @@ Scope {
                             readonly property string filePath: root.rutaEn(root.mod(logica, root.n))
                             readonly property bool centro: logica === root.objetivo
                             readonly property bool sobre: zonaT.containsMouse
-                            readonly property bool esActual: filePath !== "" && filePath === root.actual
+                            readonly property bool esActual: filePath !== "" && filePath === root.actualAqui
                             // Distancia al borde de la ventana: se desvanece en el último medio paso
                             readonly property real borde: Math.min(d + m, (nr - m) - d)
 
@@ -745,7 +1276,9 @@ Scope {
                                     Text {
                                         id: textoAplicar
                                         anchors.centerIn: parent
-                                        text: "Clic para aplicar"
+                                        text: root.formato === "celular" ? "Fondo de celular"
+                                            : root.formato === "monitores" && root.selMon && !root.selMon.principal ? "Clic para ponerlo en «" + root.selMon.nombre + "»"
+                                            : "Clic para aplicar"
                                         color: c.primary
                                         font.pixelSize: 12
                                         font.bold: true
@@ -790,6 +1323,7 @@ Scope {
                                         root.objetivo = tarjeta.logica        // primero se elige
                                         return
                                     }
+                                    if (root.formato === "celular") { root.avisar(root.soloCelular); return }
                                     var p = zonaT.mapToItem(escena, mouse.x, mouse.y)
                                     root.aplicar(tarjeta.filePath, p.x, p.y)
                                 }
@@ -805,6 +1339,8 @@ Scope {
                     anchors.top: carrusel.bottom
                     anchors.topMargin: 2
                     spacing: 16
+                    opacity: carrusel.opacity
+                    visible: carrusel.visible
 
                     // Nombre del fondo (cambia con un fundido)
                     Text {
@@ -820,6 +1356,48 @@ Scope {
                         font.bold: true
                         onTextoChanged: saltoTitulo.restart()
                         NumberAnimation { id: saltoTitulo; target: titulo; property: "opacity"; from: 0.2; to: 1; duration: 300 }
+                    }
+
+                    // Borrar (a la papelera): primer clic pregunta, segundo borra
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 12
+                        visible: root.n > 0
+                        Rectangle {
+                            id: botonBorrar
+                            readonly property bool confirmando: root.porBorrar !== "" && root.porBorrar === root.elegido
+                            width: textoBorrar.width + 28
+                            height: 30
+                            radius: 15
+                            color: confirmando ? c.primary : root.conAlfa(c.surface, zonaBorrar.containsMouse ? 0.95 : 0.7)
+                            border.color: root.conAlfa(c.primary, confirmando ? 1 : 0.5)
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Text {
+                                id: textoBorrar
+                                anchors.centerIn: parent
+                                text: botonBorrar.confirmando ? "¿Seguro? Clic otra vez para borrar" : "Borrar"
+                                color: botonBorrar.confirmando ? c.primaryText : c.surfaceText
+                                font.pixelSize: 12
+                                font.bold: true
+                            }
+                            MouseArea {
+                                id: zonaBorrar
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.borrar(root.elegido)
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.aviso !== ""
+                            width: Math.min(implicitWidth, 520)
+                            elide: Text.ElideRight
+                            text: root.aviso
+                            color: c.primary
+                            font.pixelSize: 12
+                            font.bold: true
+                        }
                     }
 
                     Row {
@@ -864,8 +1442,9 @@ Scope {
                             }
                         }
 
-                        // Maqueta de la barra con los colores nuevos
+                        // Maqueta de la barra con los colores nuevos (no en celular)
                         Column {
+                            visible: !root.celular
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
 
@@ -948,6 +1527,71 @@ Scope {
                     }
                 }
 
+                // ----- Wallhaven -----
+                Wallhaven {
+                    id: wallhaven
+                    anchors.fill: parent
+                    z: verGrande ? 10 : 0            // el visor tapa también pestañas y ayudas
+                    raiz: root
+                    c: root.colores
+                    activa: root.pestana === "wallhaven"
+                    minimo: Math.round(ventana.width * root.escalaPantalla) + "x" + Math.round(ventana.height * root.escalaPantalla)
+                    opacity: activa ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                }
+
+                // ----- En movimiento (MotionBGS) -----
+                Movimiento {
+                    id: movimiento
+                    anchors.fill: parent
+                    z: verGrande ? 10 : 0
+                    raiz: root
+                    c: root.colores
+                    activa: root.pestana === "movimiento"
+                    opacity: activa ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                }
+
+                // ----- Pestañas -----
+                Row {
+                    id: pestanas
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: 28 * root.u
+                    spacing: 6
+                    Repeater {
+                        model: [{ n: "Mis fondos", k: "fondos" }, { n: "Wallhaven", k: "wallhaven" }, { n: "En movimiento", k: "movimiento" }]
+                        delegate: Rectangle {
+                            id: pest
+                            required property var modelData
+                            readonly property bool activa: root.pestana === modelData.k
+                            width: textoPest.width + 36
+                            height: 36
+                            radius: 18
+                            color: activa ? c.primary : root.conAlfa(c.surface, zonaPest.containsMouse ? 0.9 : 0.7)
+                            border.color: root.conAlfa(c.primary, activa ? 1 : 0.5)
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Text {
+                                id: textoPest
+                                anchors.centerIn: parent
+                                text: pest.modelData.n
+                                color: pest.activa ? c.primaryText : c.surfaceText
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+                            MouseArea {
+                                id: zonaPest
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.cambiarPestana(pest.modelData.k)
+                            }
+                        }
+                    }
+                }
+
                 // ----- Ayudas de teclado -----
                 Row {
                     id: ayudas
@@ -959,11 +1603,19 @@ Scope {
                     spacing: 10
 
                     Repeater {
-                        model: [
+                        model: root.enFondos ? [
                             { t: "← →", d: "navegar" },
                             { t: "Rueda", d: "deslizar" },
                             { t: "Clic", d: "elegir / aplicar" },
                             { t: "Enter", d: "aplicar" },
+                            { t: "Supr", d: "borrar" },
+                            { t: "Tab", d: "Wallhaven" },
+                            { t: "Esc", d: "cerrar" }
+                        ] : [
+                            { t: "Escribe", d: "buscar" },
+                            { t: "Flechas", d: "elegir" },
+                            { t: "Enter", d: "descargar y aplicar" },
+                            { t: "Tab", d: root.nombresPestana[root.siguientePestana(false)] },
                             { t: "Esc", d: "cerrar" }
                         ]
                         delegate: Rectangle {
@@ -1035,7 +1687,7 @@ Scope {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 34
                 spacing: 6
-                opacity: root.abierto && !root.aplicando ? 0.95 : 0
+                opacity: root.abierto && !root.aplicando && !root.visorAbierto ? 0.95 : 0
                 Behavior on opacity {
                     NumberAnimation { duration: 200 }
                 }
@@ -1074,7 +1726,7 @@ Scope {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 34
                 spacing: 6
-                opacity: root.abierto && !root.aplicando ? 0.95 : 0
+                opacity: root.abierto && !root.aplicando && !root.visorAbierto ? 0.95 : 0
                 Behavior on opacity {
                     NumberAnimation { duration: 200 }
                 }
@@ -1108,11 +1760,25 @@ Scope {
             Item {
                 id: teclado
                 focus: true
-                Keys.onLeftPressed: root.mover(-1)
-                Keys.onRightPressed: root.mover(1)
-                Keys.onReturnPressed: root.aplicarCentro()
-                Keys.onEnterPressed: root.aplicarCentro()
-                Keys.onEscapePressed: root.cerrar()
+                Keys.onPressed: ev => {
+                    // Visor de Wallhaven abierto: sus teclas primero (Esc lo cierra a él, no a la galería)
+                    if (root.pestana === "wallhaven" && wallhaven.verGrande) { wallhaven.teclaGrande(ev); return }
+                    if (root.pestana === "movimiento" && movimiento.verGrande) { movimiento.teclaGrande(ev); return }
+                    if (ev.key === Qt.Key_Escape) { root.cerrar(); ev.accepted = true; return }
+                    if (ev.key === Qt.Key_Tab || ev.key === Qt.Key_Backtab) {
+                        root.cambiarPestana(root.siguientePestana(ev.key === Qt.Key_Backtab))
+                        ev.accepted = true
+                        return
+                    }
+                    if (root.pestana === "wallhaven") { wallhaven.tecla(ev); return }
+                    if (root.pestana === "movimiento") { movimiento.tecla(ev); return }
+                    if (ev.key === Qt.Key_Left) root.mover(-1)
+                    else if (ev.key === Qt.Key_Right) root.mover(1)
+                    else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) root.aplicarCentro()
+                    else if (ev.key === Qt.Key_Delete) root.borrar(root.elegido)
+                    else return
+                    ev.accepted = true
+                }
             }
         }
     }

@@ -5,7 +5,9 @@
 # Registro: $XDG_RUNTIME_DIR/colores-aplicar.log
 set -uo pipefail
 LOG="${XDG_RUNTIME_DIR:-/tmp}/colores-aplicar.log"
-FIJA="$(cat "$HOME/.cache/wallpaper-imagen" 2>/dev/null || true)"
+# La imagen del monitor elegido para los colores (Galería → Monitores); si no, la del fondo principal
+FIJA="$("$HOME/.local/bin/fondo-monitor.py" imagen-colores 2>/dev/null || true)"
+[ -n "$FIJA" ] || FIJA="$(cat "$HOME/.cache/wallpaper-imagen" 2>/dev/null || true)"
 {
     echo "== $(date '+%F %T') esquema=${COLORES_ESQUEMA-(ajustes.json)} modo=${COLORES_MODO-(ajustes.json)} contraste=${COLORES_CONTRASTE-(ajustes.json)}"
     if [ -z "$FIJA" ] || [ ! -r "$FIJA" ]; then

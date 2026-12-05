@@ -10,7 +10,9 @@ power-profiles-daemon brightnessctl playerctl wlsunset udiskie pacman-contrib
 # Qt para Quickshell (vídeo de fondo, shaders, SDDM)
 qt6-multimedia qt6-multimedia-ffmpeg qt6-shadertools qt6-svg qt6-virtualkeyboard
 # Herramientas que usan los scripts
-ffmpeg imagemagick jq curl git glib2 libqalculate
+ffmpeg imagemagick jq curl git glib2 libqalculate python-gobject
+# Wi-Fi: compartir con QR y punto de acceso
+qrencode iw dnsmasq
 # Apariencia: apps GTK/Qt con los colores de matugen, iconos y fuente
 adw-gtk-theme qt6ct qt5ct papirus-icon-theme ttf-jetbrains-mono-nerd
 # Extras

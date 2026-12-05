@@ -51,7 +51,9 @@ setsid systemd-inhibit --what=shutdown --mode=delay --who="wallpaper.sh" \
 
 # 3) Colores con matugen
 #    Esquema, claro/oscuro y contraste: los de Ajustes → Apariencia (colores-matugen.sh; de fábrica, scheme-fidelity oscuro)
-"$HOME/.local/bin/colores-matugen.sh" "$FIJA"
+#    Si en Galería → Monitores los colores salen de otro monitor con fondo propio, de ese
+COLORES="$("$HOME/.local/bin/fondo-monitor.py" imagen-colores 2>/dev/null || true)"
+"$HOME/.local/bin/colores-matugen.sh" "${COLORES:-$FIJA}"
 
 # Los colores del login (Themes/matugen.conf) también deben llegar al disco antes de apagar
 sync -f /usr/share/sddm/themes/sddm-astronaut-theme/Themes/matugen.conf || true

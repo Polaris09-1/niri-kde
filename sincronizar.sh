@@ -68,8 +68,33 @@ disenos="$DEST/.config/quickshell/escritorio/disenos.json"
 rm -f "$disenos.corrupto"
 # La ciudad del clima y los recordatorios son tuyos: nunca suben
 rm -f "$DEST/.config/quickshell/escritorio/clima-ciudad.json" "$DEST/.config/quickshell/escritorio/recordatorios.json"
+# Fondo propio por monitor: rutas de archivos de esta máquina (no sube)
+rm -f "$DEST/.config/quickshell/fondo/por-monitor.json" "$DEST/.config/quickshell/fondo/por-monitor.json.lock"
 if [ -f "$disenos" ]; then
     if jq '(.. | objects | select(has("elementos")) | .elementos) |= map(select(.tipo != "icono" and .tipo != "grupo") | del(.opciones.nombre))' \
+        "$disenos" > "$disenos.limpio"; then
+        mv -f "$disenos.limpio" "$disenos"
+    else
+        rm -f "$disenos" "$disenos.limpio"
+    fi
+fi
+
+# Galería: en el repo «Difuminar» viene encendido y +18 apagado (+18 nunca se guarda; por si acaso se borra).
+# La clave de Wallhaven (~/.config/wallhaven/), las miniaturas ($XDG_RUNTIME_DIR) y lo descargado (~/Pictures)
+# no están en archivos.txt: nunca llegan aquí.
+galaj="$DEST/.config/quickshell/galeria/ajustes.json"
+if [ -f "$galaj" ]; then
+    if jq '.whDifuminar = true | del(.adultos, .wh18, .desbloqueado18)' "$galaj" > "$galaj.limpio"; then
+        mv -f "$galaj.limpio" "$galaj"
+    else
+        rm -f "$galaj" "$galaj.limpio"
+    fi
+fi
+# Fondos +18 descargados: su nombre (wallhaven-<id>) no puede salir en los diseños del escritorio
+desc18="$HOME/.local/state/galeria/wallhaven-descargas.json"
+if [ -f "$disenos" ] && [ -f "$desc18" ]; then
+    ids18="$(jq -c '[to_entries[] | select(.value.pureza != "sfw") | "wallhaven-" + .key + "."]' "$desc18" 2>/dev/null || echo '[]')"
+    if jq --argjson n "$ids18" '.fondos |= with_entries(select(.key as $k | ($n | map(. as $i | $k | contains($i)) | any) | not))' \
         "$disenos" > "$disenos.limpio"; then
         mv -f "$disenos.limpio" "$disenos"
     else

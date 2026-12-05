@@ -27,6 +27,7 @@
 .local/bin/bloquear.sh
 .local/bin/fondo-arrancar.sh
 .local/bin/fondo-optimizar.sh
+.local/bin/fondo-monitor.py
 .local/bin/workspace-circular.sh
 .local/bin/ajustes-abrir.sh
 .local/bin/ajustes-niri.sh
@@ -45,11 +46,16 @@
 .local/bin/teclado-rgb.py
 .local/bin/actualizaciones.py
 .local/bin/almacenamiento.py
+.local/bin/wifi-compartir.py
 .local/bin/atajos-abrir.sh
 .local/bin/ocr-captura.sh
 .local/bin/espejo.sh
 .local/bin/grabar.sh
 .local/bin/galeria-abrir.sh
+.local/bin/wallhaven.py
+.local/bin/motionbgs.py
+.local/bin/galeria-medidas.py
+.local/bin/abrir-web.sh
 .local/share/dbus-1/services/fr.emersion.mako.service
 .local/share/applications/Alacritty.desktop
 .local/share/applications/niri-ajustes.desktop

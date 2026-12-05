@@ -18,7 +18,12 @@ Item {
     property int fps: 30
     readonly property string script: Quickshell.env("HOME") + "/.local/bin/fondo-optimizar.sh"
 
-    property var optimizados: ({})        // ruta original -> copia ("" = no se pudo)
+    property var optimizados: ({})        // "ruta|AnchoxAlto" -> copia ("" = no se pudo)
+    // La copia tiene la forma de la tarjeta: de pie para celular o un monitor vertical (antes salía una franja
+    // de 1920×1080 recortada del vídeo vertical, muy ampliada en la tarjeta)
+    readonly property string tam: pa.anchoV + "x" + pa.altoV
+    function clave(r) { return r + "|" + pa.tam }
+    onTamChanged: if (pa.ruta !== "") { pa.detener(); espera.interval = 0; espera.restart() }
     property string reproduciendo: ""     // ruta original que se está viendo
     property bool listo: false            // ya hay un fotograma pintado de "reproduciendo"
     readonly property bool esGif: /\.gif$/i.test(pa.reproduciendo)
@@ -57,9 +62,10 @@ Item {
             gif.source = "file://" + r
             return
         }
-        if (pa.optimizados[r] !== undefined) { pa.usar(r, pa.optimizados[r]); return }
+        if (pa.optimizados[pa.clave(r)] !== undefined) { pa.usar(r, pa.optimizados[pa.clave(r)]); return }
         if (optimizar.running) return      // al terminar el que va, se vuelve a intentar
         optimizar.para = r
+        optimizar.claveDe = pa.clave(r)
         optimizar.command = [pa.script, r, String(pa.anchoV), String(pa.altoV), String(pa.fps)]
         optimizar.running = true
     }
@@ -74,21 +80,22 @@ Item {
     Process {
         id: optimizar
         property string para: ""
+        property string claveDe: ""
         stdout: SplitParser {
             onRead: linea => {
                 var copia = Object.assign({}, pa.optimizados)
                 if (linea.startsWith("LISTO ")) {
-                    copia[optimizar.para] = linea.slice(6)
+                    copia[optimizar.claveDe] = linea.slice(6)
                     pa.optimizados = copia
-                    pa.usar(optimizar.para, copia[optimizar.para])
+                    if (optimizar.claveDe === pa.clave(optimizar.para)) pa.usar(optimizar.para, copia[optimizar.claveDe])
                 } else if (linea.startsWith("FALLO")) {
-                    copia[optimizar.para] = ""
+                    copia[optimizar.claveDe] = ""
                     pa.optimizados = copia
                 }
                 // ORIGINAL: la copia se está creando; mientras, queda la imagen fija
             }
         }
-        onRunningChanged: if (!running && pa.ruta !== "" && pa.reproduciendo !== pa.ruta) espera.restart()
+        onRunningChanged: if (!running && pa.ruta !== "" && (pa.reproduciendo !== pa.ruta || optimizar.claveDe !== pa.clave(pa.ruta))) espera.restart()
     }
 
     MediaPlayer {

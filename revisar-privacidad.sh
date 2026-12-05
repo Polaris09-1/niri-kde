@@ -40,8 +40,13 @@ buscarLiteral "Tu ruta personal ($HOME)" "$HOME"
 # Nombres de redes Wi-Fi guardadas (se leen de nmcli en el momento; no se escriben en ningún archivo)
 if command -v nmcli >/dev/null; then
     while IFS= read -r red; do
-        buscarLiteral "Nombre de una red guardada" "$red"
-    done < <(nmcli -t -f NAME connection show 2>/dev/null | grep -vE '^(lo|Wired connection [0-9]+)$')
+        [ -n "$red" ] && buscarLiteral "Nombre de una red guardada" "$red"
+    done < <(
+        nmcli -t -f NAME connection show 2>/dev/null | grep -vE '^(lo|Wired connection [0-9]+|Punto de acceso)$'
+        # El perfil del punto de acceso tiene un nombre fijo (wifi-compartir.py, sale en el código):
+        # lo privado es el nombre de la red que emite (su SSID)
+        nmcli -g 802-11-wireless.ssid connection show "Punto de acceso" 2>/dev/null
+    )
 fi
 # Ubicación de la luz nocturna (debe quedar en 0,0 en el repo)
 buscar "Coordenadas de la luz nocturna" 'property real (lat|lon): -?([1-9][0-9]*\.[0-9]*|0\.[0-9]*[1-9])' grave
@@ -49,6 +54,29 @@ buscar "Coordenadas de la luz nocturna" 'property real (lat|lon): -?([1-9][0-9]*
 disenos="home/.config/quickshell/escritorio/disenos.json"
 if [ -f "$disenos" ] && ! jq -e '[.. | objects | select(has("elementos")) | .elementos[] | select(.tipo == "icono" or .tipo == "grupo" or .opciones.nombre != null)] | length == 0' "$disenos" >/dev/null 2>&1; then
     echo "-- $disenos contiene iconos, grupos o el nombre del saludo (o no se puede leer)"
+    grave=1
+fi
+# Galería: «Difuminar» encendido y nada de +18 guardado
+galaj="home/.config/quickshell/galeria/ajustes.json"
+if [ -f "$galaj" ] && ! jq -e '(.whDifuminar != false) and (has("adultos") | not)' "$galaj" >/dev/null 2>&1; then
+    echo "-- $galaj tiene «Difuminar» apagado o +18 guardado (o no se puede leer)"
+    grave=1
+fi
+# Wallhaven: la clave de la cuenta y los fondos +18 descargados (sin mostrarlos)
+[ -r "$HOME/.config/wallhaven/clave" ] && buscarLiteral "Clave de la API de Wallhaven" "$(cat "$HOME/.config/wallhaven/clave")"
+if [ -f "$HOME/.local/state/galeria/wallhaven-descargas.json" ]; then
+    while IFS= read -r id; do
+        buscarLiteral "Nombre de un fondo +18 descargado" "wallhaven-$id"
+    done < <(jq -r 'to_entries[] | select(.value.pureza != "sfw") | .key' "$HOME/.local/state/galeria/wallhaven-descargas.json" 2>/dev/null)
+fi
+for privado in wallhaven-favoritos.json wallhaven-descargas.json motionbgs-favoritos.json motionbgs-descargas.json; do
+    if find . -path ./.git -prune -o -name "$privado" -print | grep -q .; then
+        echo "-- $privado está en el repositorio (favoritos o descargas de la galería)"
+        grave=1
+    fi
+done
+if find . -path ./.git -prune -o -path '*wallhaven/clave' -print | grep -q .; then
+    echo "-- La clave de Wallhaven está en el repositorio"
     grave=1
 fi
 for privado in clima-ciudad.json recordatorios.json; do

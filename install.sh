@@ -5,13 +5,17 @@
 #   ./install.sh --simular     muestra lo que haría, sin cambiar nada
 #   ./install.sh --sin-paquetes   no ejecuta pacman
 #   ./install.sh --sin-sddm       no toca el tema de la pantalla de inicio de sesión
-#   ./install.sh --si             no pregunta (responde "sí" a todo, salvo las reglas de polkit y udev)
+#   ./install.sh --si             no pregunta (responde "sí" a todo, salvo las reglas de polkit y udev
+#                                 y el punto de acceso)
 #   ./install.sh --sin-polkit     no ofrece la regla de polkit de Ajustes → Fecha y hora
 #   ./install.sh --sin-udev       no ofrece la regla udev de la luz del teclado RGB (portátiles ASUS)
+#   ./install.sh --sin-punto-acceso   no ofrece el punto de acceso sin desconectar el Wi-Fi (regla udev,
+#                                     ayudante y regla de polkit; solo con tarjeta Realtek RTL8852BE)
 #
 # Antes de sobrescribir cualquier archivo existente lo copia a
 #   ~/respaldos-limpieza/<fecha>-niri-kde-install/   (con la misma ruta relativa a $HOME).
-# Solo usa sudo para pacman, /usr/share/sddm, /etc/sddm.conf.d y (si aceptas) /etc/polkit-1/rules.d y /etc/udev/rules.d.
+# Solo usa sudo para pacman, /usr/share/sddm, /etc/sddm.conf.d y (si aceptas) /etc/polkit-1/rules.d,
+# /etc/udev/rules.d y, para el punto de acceso, /usr/local/bin y /etc/systemd/system.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -19,7 +23,7 @@ ORIGEN="$REPO/home"
 FECHA="$(date +%F-%H%M%S)"
 RESPALDO="$HOME/respaldos-limpieza/$FECHA-niri-kde-install"
 
-SIMULAR=no; PAQUETES=si; SDDM=si; PREGUNTAR=si; POLKIT=si; UDEV=si
+SIMULAR=no; PAQUETES=si; SDDM=si; PREGUNTAR=si; POLKIT=si; UDEV=si; PUNTO=si
 for a in "$@"; do
     case "$a" in
         --simular) SIMULAR=si ;;
@@ -28,7 +32,8 @@ for a in "$@"; do
         --si) PREGUNTAR=no ;;
         --sin-polkit) POLKIT=no ;;
         --sin-udev) UDEV=no ;;
-        -h|--help|--ayuda) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --sin-punto-acceso) PUNTO=no ;;
+        -h|--help|--ayuda) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Opción desconocida: $a (usa --ayuda)"; exit 2 ;;
     esac
 done
@@ -241,8 +246,67 @@ else
 fi
 echo
 
-# ---------- 6) Qué falta ----------
-azul "6) Últimos pasos (hazlos tú)"
+# ---------- 6) Punto de acceso sin desconectar el Wi-Fi (opcional) ----------
+# Solo con la tarjeta probada: cliente + AP a la vez depende de cada driver (iw list, "valid
+# interface combinations"); la RTL8852BE lo admite en el mismo canal y solo en 2,4 GHz.
+PHY=""
+for p in /sys/class/ieee80211/phy*; do
+    [ -e "$p/device/driver" ] || continue
+    [ "$(basename "$(readlink -f "$p/device/driver")")" = rtw89_8852be ] && PHY="$(basename "$p")"
+done
+if [ "$PUNTO" = no ]; then
+    azul "6) Punto de acceso: omitido (--sin-punto-acceso)"
+elif [ -z "$PHY" ]; then
+    azul "6) Punto de acceso sin desconectar el Wi-Fi: omitido (solo está probado con la tarjeta Realtek RTL8852BE, driver rtw89_8852be)"
+else
+    azul "6) Punto de acceso sin desconectar el Wi-Fi (opcional: regla udev, ayudante y regla de polkit)"
+    echo "   Ajustes → Red → Punto de acceso podría compartir tu internet por Wi-Fi sin desconectarte."
+    echo "   Instala tres cosas (puedes leerlas en el repositorio antes):"
+    echo "     • udev/90-punto-de-acceso.rules → /etc/udev/rules.d: crea la interfaz ap0 (con su propia MAC)"
+    echo "     • punto-acceso/punto-acceso-ap0 (+ su servicio) → /usr/local/bin y /etc/systemd/system:"
+    echo "       vuelve a poner ap0 en modo punto de acceso (al apagarlo queda en modo cliente y no levanta)"
+    echo "     • polkit/49-punto-acceso.rules.in → /etc/polkit-1/rules.d: deja a $USER, desde su sesión local,"
+    echo "       iniciar solo ese servicio sin contraseña (ni pararlo ni otros servicios)"
+    REGLA_AP=/etc/udev/rules.d/90-punto-de-acceso.rules
+    AYUDANTE=/usr/local/bin/punto-acceso-ap0
+    SERVICIO=/etc/systemd/system/punto-acceso-ap0.service
+    REGLA_PK=/etc/polkit-1/rules.d/49-punto-acceso.rules
+    if ! [[ "$USER" =~ ^[a-z_][a-z0-9_-]*\$?$ ]]; then
+        aviso "   Tu nombre de usuario ($USER) tiene caracteres raros: no lo instalo."
+    elif confirmar_no "   ¿Instalarlo (necesita sudo)?"; then
+        if [ "$SIMULAR" != si ]; then
+            for f in "$REGLA_AP" "$AYUDANTE" "$SERVICIO"; do
+                if [ -f "$f" ]; then
+                    mkdir -p "$RESPALDO/punto-acceso$(dirname "$f")"
+                    cp "$f" "$RESPALDO/punto-acceso$f"
+                fi
+            done
+            if sudo test -f "$REGLA_PK"; then
+                mkdir -p "$RESPALDO/punto-acceso/etc/polkit-1/rules.d"
+                sudo cat "$REGLA_PK" > "$RESPALDO/punto-acceso$REGLA_PK"
+            fi
+        fi
+        TMP="$(mktemp)"
+        sed "s/@USUARIO@/$USER/g" "$REPO/polkit/49-punto-acceso.rules.in" > "$TMP"
+        hacer sudo install -m 644 -o root -g root "$REPO/udev/90-punto-de-acceso.rules" "$REGLA_AP"
+        hacer sudo install -m 755 -o root -g root "$REPO/punto-acceso/punto-acceso-ap0" "$AYUDANTE"
+        hacer sudo install -m 644 -o root -g root "$REPO/punto-acceso/punto-acceso-ap0.service" "$SERVICIO"
+        hacer sudo install -m 644 -o root -g root "$TMP" "$REGLA_PK"
+        rm -f "$TMP"
+        hacer sudo systemctl daemon-reload
+        hacer sudo udevadm control --reload
+        # Crear ap0 ya, sin reiniciar (la regla vuelve a crearla en cada arranque)
+        [ -e /sys/class/net/ap0 ] || hacer sudo udevadm trigger --action=add "/sys/class/ieee80211/$PHY"
+        echo "   Necesita los paquetes iw, dnsmasq y qrencode (están en paquetes.txt)."
+        echo "   Quitarlo: sudo rm $REGLA_AP $AYUDANTE $SERVICIO $REGLA_PK && sudo systemctl daemon-reload"
+    else
+        aviso "   Omitido: el punto de acceso de Ajustes no podrá encenderse (ver contraseñas y QR sí funciona)."
+    fi
+fi
+echo
+
+# ---------- 7) Qué falta ----------
+azul "7) Últimos pasos (hazlos tú)"
 cat <<EOF
    • Servicios (si aún no están activos):
        sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon

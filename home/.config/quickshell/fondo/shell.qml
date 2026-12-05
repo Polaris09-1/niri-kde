@@ -50,7 +50,56 @@ Scope {
     property bool bloqueado: false    // sesión bloqueada (avisa el módulo "bloqueo")
     property bool primeraVez: true
 
-    readonly property bool animado: /\.(mp4|webm|mkv|mov|gif)$/i.test(root.ruta)
+    // ¿Algún monitor muestra vídeo/GIF? (el principal o el propio de alguno): entonces importa si está tapado
+    readonly property bool animado: root.esAnimado(root.ruta)
+        || Object.keys(root.porMonitor).some(k => root.esAnimado(root.porMonitor[k].ruta))
+    function esAnimado(r) { return /\.(mp4|webm|mkv|mov|gif)$/i.test(r || "") }
+
+    // ===== Fondo propio por monitor (fondo-monitor.py, Galería → Monitores): {conector: {ruta, fija, vertical}} =====
+    // Un monitor sin entrada (y siempre el principal) muestra el fondo principal. El script lo guarda por modelo y
+    // aquí llega por conector: al reconectar un monitor recupera el suyo.
+    property var porMonitor: ({})
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/quickshell/fondo/por-monitor.json"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: pPropios.pedir()
+        onLoaded: pPropios.pedir()
+        onLoadFailed: pPropios.pedir()
+    }
+    Connections {
+        target: Quickshell
+        function onScreensChanged() { pPropios.pedir() }
+    }
+    Process {
+        id: pPropios
+        property bool otra: false
+        function pedir() { if (running) otra = true; else running = true }
+        command: [Quickshell.env("HOME") + "/.local/bin/fondo-monitor.py", "lista"]
+        environment: ({ LC_ALL: "C.UTF-8" })
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var d = {}
+                try {
+                    var l = JSON.parse(text).monitores || []
+                    for (var i = 0; i < l.length; i++) if (l[i].guardado) d[l[i].conector] = l[i].guardado
+                } catch (e) { return }
+                if (JSON.stringify(d) === JSON.stringify(root.porMonitor)) return
+                root.porMonitor = d
+                root.aplicarPropios()
+            }
+        }
+        onExited: if (otra) { otra = false; running = true }
+    }
+    // Cada monitor pasa a lo que le toca (su propio fondo o el principal), con la transición elegida
+    function aplicarPropios() {
+        var l = pantallas.instances
+        for (var i = 0; i < l.length; i++) {
+            var m = l[i]
+            if (m.fondo !== "" && m.fondo !== m.puesta) m.poner(m.fondo, "-", -1, -1)
+        }
+        if (root.animado) revisar.restart()
+    }
     readonly property bool conBateria: UPower.onBattery
     readonly property var tipos: ({ fundido: 0, circulo: 1, ola: 2, barrido: 3 })
 
@@ -82,18 +131,24 @@ Scope {
     }
 
     // x, y: punto de origen en el monitor enfocado (la galería se abre ahí). Los demás, desde el centro.
-    function poner(nueva, tipo, x, y) {
-        if (nueva === "" || nueva === root.ruta) return
-        root.ruta = nueva
+    function transicionDe(tipo) {
         var t = (tipo === "" || tipo === "-") ? ajustes.transicion : tipo
         if (t === "aleatoria" || !(t in root.tipos)) {
             var nombres = ["circulo", "ola", "barrido", "fundido"]
             t = nombres[Math.floor(Math.random() * nombres.length)]
         }
+        return t
+    }
+    // Fondo principal: va a todos los monitores salvo a los que tienen uno propio
+    function poner(nueva, tipo, x, y) {
+        if (nueva === "" || nueva === root.ruta) return
+        root.ruta = nueva
+        var t = root.transicionDe(tipo)
         Principal.pedirEnfocada(enfocada => {
             if (root.ruta !== nueva) return
             var l = pantallas.instances
             for (var i = 0; i < l.length; i++) {
+                if (l[i].propio) continue
                 var aqui = l[i].salida === enfocada
                 l[i].poner(nueva, t, aqui ? x : -1, aqui ? y : -1)
             }
@@ -233,6 +288,18 @@ Scope {
             id: mon
             required property var modelData
             readonly property string salida: modelData.name
+            // Lo que le toca: su fondo propio (fondo-monitor.sh) o el principal
+            // Solo mientras el monitor tenga la misma orientación que cuando se puso (un fondo vertical no se
+            // estira en un monitor que se giró a horizontal: vuelve al principal hasta girarlo otra vez)
+            readonly property bool vertical: mon.modelData.height > mon.modelData.width
+            readonly property var propio: {
+                var p = root.porMonitor[mon.salida]
+                return p && (p.vertical == null || p.vertical === mon.vertical) ? p : null
+            }
+            onPropioChanged: if (!mon.primera && mon.fondo !== "" && mon.fondo !== mon.puesta) mon.poner(mon.fondo, "-", -1, -1)
+            readonly property string fondo: mon.propio ? mon.propio.ruta : root.ruta
+            readonly property string fija: mon.propio ? (mon.propio.fija || "") : root.rutaImagen
+            readonly property bool animado: root.esAnimado(mon.fondo)
 
             property string puesta: ""        // fondo de este monitor
             property bool usarA: true         // qué lienzo es el actual
@@ -252,6 +319,7 @@ Scope {
 
             function poner(nueva, t, x, y) {
                 if (nueva === mon.puesta) return
+                t = root.transicionDe(t)
                 mon.puesta = nueva
                 if (mon.primera) {
                     mon.lienzoActual.ruta = nueva
@@ -293,6 +361,10 @@ Scope {
             function estado() {
                 return {
                     salida: mon.salida,
+                    fondo: mon.fondo,
+                    propio: mon.propio !== null,
+                    ancho: mon.modelData.width,
+                    alto: mon.modelData.height,
                     tipo: mon.lienzoActual.tipo,
                     video: mon.lienzoActual.rutaVideo,
                     estadoVideo: mon.lienzoActual.estadoVideo,
@@ -303,8 +375,8 @@ Scope {
                     coberturaSegura: Math.round(mon.coberturaSegura * 100) / 100,
                     regla: root.conBateria ? "bateria" : "cargador",
                     imagenFija: fijaPausa.opacity,
-                    pausado: mon.pausado && root.animado,
-                    motivoPausa: root.animado ? mon.motivoPausa : ""
+                    pausado: mon.pausado && mon.animado,
+                    motivoPausa: mon.animado ? mon.motivoPausa : ""
                 }
             }
 
@@ -376,7 +448,7 @@ Scope {
 
             // Un monitor recién conectado entra con el fondo que ya está puesto
             Component.onCompleted: {
-                if (root.ruta !== "") mon.poner(root.ruta, "fundido", -1, -1)
+                if (mon.fondo !== "") mon.poner(mon.fondo, "fundido", -1, -1)
                 if (root.animado) revisar.restart()
             }
 
@@ -424,9 +496,9 @@ Scope {
                     id: fijaPausa
                     anchors.fill: parent
                     z: 3
-                    readonly property bool quiere: root.animado && !mon.enTransicion && mon.puesta === root.ruta
-                        && (mon.motivoPausa === "tapado" || mon.motivoPausa === "bateria") && root.rutaImagen !== ""
-                    source: (quiere || opacity > 0) && root.rutaImagen !== "" ? "file://" + root.rutaImagen : ""
+                    readonly property bool quiere: mon.animado && !mon.enTransicion && mon.puesta === mon.fondo
+                        && (mon.motivoPausa === "tapado" || mon.motivoPausa === "bateria") && mon.fija !== ""
+                    source: (quiere || opacity > 0) && mon.fija !== "" ? "file://" + mon.fija : ""
                     sourceSize.width: width
                     sourceSize.height: height
                     fillMode: Image.PreserveAspectCrop
@@ -497,8 +569,8 @@ Scope {
                     sourceSize.width: 640
                     // Imagen fija; si aún no existe el archivo, la ruta del fondo si es una imagen
                     source: {
-                        var r = root.rutaImagen !== "" ? root.rutaImagen
-                              : (/\.(jpe?g|png|webp|bmp)$/i.test(root.ruta) ? root.ruta : "")
+                        var r = mon.fija !== "" ? mon.fija
+                              : (/\.(jpe?g|png|webp|bmp)$/i.test(mon.fondo) ? mon.fondo : "")
                         return r !== "" ? "file://" + r : ""
                     }
                 }

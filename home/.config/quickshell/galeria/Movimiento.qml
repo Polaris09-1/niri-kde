@@ -95,6 +95,9 @@ Item {
 
     function activar() { if (!mv.yaBusco) mv.buscar() }
     onCelularChanged: if (mv.yaBusco) { esperaBuscar.interval = 250; esperaBuscar.restart() }
+    // Descargados es por grupo: al cambiar de destino se vuelve a pedir (aunque la forma sea la misma)
+    readonly property string grupo: raiz.formato
+    onGrupoChanged: if (mv.yaBusco && mv.modo === "descargados") { esperaBuscar.interval = 250; esperaBuscar.restart() }
 
     function elegirSeccion(r) {
         campo.text = ""
@@ -154,7 +157,7 @@ Item {
     property var pendiente: null
     function lanzar(pag) {
         var cmd = mv.modo === "buscar" ? [mv.script, "buscar", mv.peticion(pag)]
-                : [mv.script, "lista", JSON.stringify({ tipo: mv.modo, formato: mv.celular ? "celular" : "escritorio" })]
+                : [mv.script, "lista", JSON.stringify({ tipo: mv.modo, formato: mv.celular ? "celular" : "escritorio", grupo: mv.raiz.formato })]
         mv.pendiente = { gen: mv.gen, cmd: cmd }
         if (pBuscar.running) pBuscar.running = false
         else arrancarPendiente()
@@ -275,9 +278,11 @@ Item {
     }
     function slugDe(i) { return i.indexOf("m.") === 0 ? i.slice(2) : i }
     function descargado(i) {
-        mv.raiz.versionMb; mv.versionCel
+        mv.raiz.versionMb; mv.versionCel; mv.raiz.versionMon
         if (!i) return ""
-        return i.indexOf("m.") === 0 ? (mv.celulares[mv.slugDe(i)] || "") : (mv.raiz.descargadosMb[i] || "")
+        // Cualquiera de los dos puede estar también en monitores/ (grupo Monitores)
+        return (i.indexOf("m.") === 0 ? (mv.celulares[mv.slugDe(i)] || "") : (mv.raiz.descargadosMb[i] || ""))
+               || mv.raiz.descargadosMonMb[mv.slugDe(i)] || ""
     }
     function descargar(aplicar, x, y) {
         var it = mv.elegido
@@ -292,7 +297,8 @@ Item {
         mv.puntoAplicar = Qt.point(x, y)
         mv.aviso = ""
         mv.descargando = it.id
-        pDescarga.command = [mv.script, "descargar", it.id]
+        // Al grupo del destino elegido (Escritorio · Monitores · Celular), sin preguntar
+        pDescarga.command = [mv.script, "descargar", it.id, mv.raiz.formato]
         pDescarga.running = true
     }
     Process {
@@ -308,11 +314,20 @@ Item {
                     mv.aviso = d && d.motivo ? d.motivo : "No se pudo descargar."
                     return
                 }
+                if (mv.raiz.grupoDe(d.ruta) === "monitores") {
+                    mv.raiz.refrescarMonitores(d.ruta)
+                    if (mv.aplicarAlTerminar) { mv.raiz.aplicar(d.ruta, mv.puntoAplicar.x, mv.puntoAplicar.y); return }
+                    mv.avisoError = false
+                    mv.aviso = d.ya ? "Ya estaba en Mis fondos → Monitores" : "Guardado en Mis fondos → Monitores"
+                    quitarAviso.restart()
+                    return
+                }
                 if (d.celular) {
+                    mv.raiz.refrescarCelular()
                     var e = Object.assign({}, mv.extraCel)
                     e[mv.slugDe(id)] = d.ruta
                     mv.extraCel = e
-                    celModelo.folder = ""
+                    celModelo.folder = "file:///nonexistent/galeria"      // nunca "": listaría la carpeta de arranque
                     celModelo.folder = "file://" + mv.carpetaCelular
                     mv.leerCelulares()
                     if (mv.aplicarAlTerminar) { mv.raiz.aplicar(d.ruta, mv.puntoAplicar.x, mv.puntoAplicar.y); return }
@@ -437,9 +452,8 @@ Item {
     }
 
     // ----- Contenido del desplegable «Filtros» (lo muestra la barra de arriba) -----
-    readonly property int numFiltros: (mv.modo !== "buscar" ? 1 : 0)
+    readonly property int numFiltros: (mv.modo !== "buscar" ? 1 : 0) + (mv.raiz.formato !== "escritorio" ? 1 : 0)
         + (mv.modo === "buscar" && mv.texto.trim() === "" && mv.etiqueta === "" && mv.ruta !== "/" ? 1 : 0)
-        + (mv.raiz.formato !== "escritorio" ? 1 : 0)
     function cerrarMenu() { mv.raiz.desplegable = "" }
     component Seccion: Column {
         property string titulo: ""
@@ -471,6 +485,19 @@ Item {
                     }
                 }
             }
+            // A qué grupo va lo descargado (el mismo ajuste que los chips de Mis fondos y el chip del monitor)
+            Seccion {
+                titulo: "DESTINO"
+                Repeater {
+                    model: mv.raiz.formatos
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: mv.raiz.formato === modelData.k
+                        onElegir: { mv.raiz.cambiarFormato(modelData.k); mv.cerrarMenu() }
+                    }
+                }
+            }
             Seccion {
                 visible: mv.modo === "buscar" && !mv.celular
                 titulo: "SECCIÓN"
@@ -483,20 +510,6 @@ Item {
                         onElegir: { mv.elegirSeccion(modelData.r); mv.cerrarMenu() }
                     }
                 }
-            }
-            // Hasta la fase 1b (chip del monitor en la barra), la forma se elige aquí
-            Seccion {
-                titulo: "FORMA"
-                Repeater {
-                    model: mv.raiz.formatos
-                    delegate: Chip {
-                        required property var modelData
-                        texto: modelData.n
-                        activo: mv.raiz.formato === modelData.k
-                        onElegir: { mv.raiz.cambiarFormato(modelData.k); if (modelData.k !== "monitores") mv.cerrarMenu() }
-                    }
-                }
-                ElegirMonitor { raiz: mv.raiz; paleta: mv.c; visible: mv.raiz.formato === "monitores" }
             }
         }
     }
@@ -595,6 +608,48 @@ Item {
 
 
         // ----- Cuadrícula -----
+        // ----- «N resultados ↻» (pequeño, sobre la cuadrícula): ↻ repite la búsqueda -----
+        Row {
+            visible: mv.yaBusco
+            anchors.top: controles.bottom
+            anchors.left: zonaRejilla.left
+            anchors.leftMargin: 6
+            height: 20
+            spacing: 6
+            z: 2
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                // MotionBGS no dice el total: los cargados, con «+» si hay más páginas
+                text: mv.buscando ? "Buscando…"
+                    : mv.datos.length + (mv.modo === "buscar" && mv.pagina < mv.ultima ? "+" : "") + (mv.datos.length === 1 ? " resultado" : " resultados")
+                color: mv.c.surfaceText
+                opacity: 0.6
+                font.pixelSize: 11
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                radius: 10
+                color: zonaRecargarMv.containsMouse ? mv.raiz.conAlfa(mv.c.primary, 0.25) : "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    text: "↻"
+                    color: zonaRecargarMv.containsMouse ? mv.c.primary : mv.c.surfaceText
+                    opacity: zonaRecargarMv.containsMouse ? 1 : 0.6
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                MouseArea {
+                    id: zonaRecargarMv
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: mv.buscar()
+                }
+            }
+        }
+
         Item {
             id: zonaRejilla
             anchors.top: controles.bottom
@@ -914,7 +969,7 @@ Item {
                     anchors.margins: 14
                     width: textoYa.width + 22; height: 26; radius: 13
                     color: mv.c.primary
-                    Text { id: textoYa; anchors.centerIn: parent; text: mv.item && mv.item.movil ? "✓ Guardado (celular)" : "✓ En Mis fondos"; color: mv.c.primaryText; font.pixelSize: 11; font.bold: true }
+                    Text { id: textoYa; anchors.centerIn: parent; text: { var g = mv.item ? mv.raiz.grupoDe(mv.descargado(mv.item.id)) : ""; return g === "celular" ? "✓ Guardado (celular)" : g === "monitores" ? "✓ En Monitores" : "✓ En Mis fondos" } color: mv.c.primaryText; font.pixelSize: 11; font.bold: true }
                 }
             }
 
@@ -1084,7 +1139,7 @@ Item {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: mv.elegido === null && mv.datos.length > 0
-                text: mv.raiz.formato === "monitores" && mv.raiz.selMon ? "Fondos con la forma de «" + mv.raiz.selMon.nombre + "» (" + mv.raiz.selMon.ancho + "×" + mv.raiz.selMon.alto + "). «Descargar y aplicar» lo pone solo en ese monitor."
+                text: mv.raiz.formato === "monitores" && mv.raiz.selMon ? "Fondos " + (mv.raiz.selMon.vertical ? "verticales" : "horizontales") + " para «" + mv.raiz.nombreClaro(mv.raiz.selMon) + "» (" + mv.raiz.selMon.ancho + "×" + mv.raiz.selMon.alto + "). «Descargar y aplicar» lo pone solo en ese monitor."
                       : mv.raiz.formato === "celular" ? "Fondos para celular: se guardan en Imágenes → wallpapers → celular y no se usan en el escritorio. Clic para elegir; doble clic para descargar."
                                  : "Clic en un fondo para elegirlo; doble clic para descargarlo y aplicarlo. Se baja en HD (1920×1080)."
                 color: mv.c.surfaceText

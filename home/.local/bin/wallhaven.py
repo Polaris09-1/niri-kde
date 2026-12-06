@@ -10,7 +10,8 @@
 #   wallhaven.py quitar-clave     la borra
 #   wallhaven.py estado           {"clave": true|false}
 #
-#   wallhaven.py buscar '<json>'  {q, categorias "110", orden toplist|date_added|random|relevance,
+#   wallhaven.py buscar '<json>'  {q, categorias "110", orden toplist|date_added|random|relevance|views|favorites|hot|top
+#                                  (top: periodo 1d|1w|1M),
 #                                  minimo "1920x1080"|"", pagina, semilla, adultos, formato escritorio|celular}
 #                                 escritorio = solo horizontales; celular = solo verticales (van a otra carpeta)
 #                                 Una línea JSON por evento: resultados, mini (miniatura lista), fin, error
@@ -42,6 +43,10 @@ LLAMADAS = os.path.join(RUN, "llamadas.json")
 DESTINO = os.environ.get("WALLHAVEN_DESTINO") or os.path.join(os.path.expanduser("~"), "Pictures", "wallpapers", "wallhaven")
 # Fondos de celular (verticales): aparte, para no mezclarlos con los del escritorio
 DESTINO_CELULAR = os.environ.get("WALLHAVEN_DESTINO_CELULAR") or os.path.join(os.path.expanduser("~"), "Pictures", "wallpapers", "celular")
+# Fondos para los otros monitores (grupo Monitores de la galería)
+DESTINO_MONITORES = os.environ.get("WALLHAVEN_DESTINO_MONITORES") or os.path.join(os.path.expanduser("~"), "Pictures", "wallpapers", "monitores")
+# Cada fondo pertenece a un grupo por su carpeta (no por su forma): la galería dice cuál al descargar
+CARPETAS = {"escritorio": DESTINO, "monitores": DESTINO_MONITORES, "celular": DESTINO_CELULAR}
 # Favoritos y datos de lo descargado: privados (600), fuera del repo
 ESTADO = os.environ.get("WALLHAVEN_ESTADO") or os.path.join(os.path.expanduser("~"), ".local", "state", "galeria")
 FAVS = os.path.join(ESTADO, "wallhaven-favoritos.json")
@@ -50,7 +55,9 @@ MINIS_LOCALES = os.path.join(RUN, "locales")
 MAX_LLAMADAS = 40
 MAX_TAM = 60 * 1024 * 1024
 MAX_COMPLETAS = 300 * 1024 * 1024
-ORDENES = {"toplist", "date_added", "random", "relevance", "views", "favorites"}
+ORDENES = {"toplist", "date_added", "random", "relevance", "views", "favorites", "hot", "top"}
+# «Top» con periodo (toplist + topRange); «toplist» a secas = Destacados, 1 año
+PERIODOS = {"1d", "1w", "1M"}
 RE_ID = re.compile(r"^[a-z0-9]{4,12}$")
 HOSTS = {"w.wallhaven.cc", "th.wallhaven.cc"}
 
@@ -229,7 +236,7 @@ def bajar(url, destino, maximo=MAX_TAM, clave=""):
 
 def limpiar_viejos():
     # Temporales de descargas cortadas (más de una hora)
-    for p in glob.glob(os.path.join(DESTINO, ".wallhaven-*.part")) + glob.glob(os.path.join(DESTINO_CELULAR, ".wallhaven-*.part")) + glob.glob(os.path.join(COMPLETAS, ".wallhaven-*.part")):
+    for p in glob.glob(os.path.join(DESTINO, ".wallhaven-*.part")) + glob.glob(os.path.join(DESTINO_CELULAR, ".wallhaven-*.part")) + glob.glob(os.path.join(DESTINO_MONITORES, ".wallhaven-*.part")) + glob.glob(os.path.join(COMPLETAS, ".wallhaven-*.part")):
         try:
             if time.time() - os.path.getmtime(p) > 3600:
                 os.unlink(p)
@@ -320,19 +327,21 @@ def buscar(arg):
     cats = str(o.get("categorias", "110"))
     if not re.fullmatch(r"[01]{3}", cats) or cats == "000":
         cats = "110"
-    orden = o.get("orden", "toplist")
+    orden = o.get("orden", "date_added")          # «Todos»: sin periodo, los más nuevos primero
     if orden not in ORDENES:
-        orden = "toplist"
+        orden = "date_added"
     q = str(o.get("q", "")).strip()[:100]
     if orden == "relevance" and not q:
-        orden = "toplist"
+        orden = "date_added"
     pagina = o.get("pagina", 1)
     pagina = pagina if isinstance(pagina, int) and 1 <= pagina <= 500 else 1
     adultos = o.get("adultos") is True
     clave = leer_clave() if adultos else ""
     if adultos and not clave:
         salir({"tipo": "error", "motivo": "Para +18 falta tu clave de Wallhaven (botón Cuenta)."})
-    params = {"purity": PURITY_ADULTOS if adultos else PURITY, "categories": cats, "sorting": orden, "order": "desc", "page": str(pagina)}
+    periodo = o.get("periodo") if o.get("periodo") in PERIODOS else "1w"
+    params = {"purity": PURITY_ADULTOS if adultos else PURITY, "categories": cats,
+              "sorting": "toplist" if orden == "top" else orden, "order": "desc", "page": str(pagina)}
     # Escritorio: solo horizontales (los de celular salían recortados). Celular: solo verticales.
     # Monitor: las proporciones parecidas a la de ese monitor
     celular = o.get("formato") == "celular"
@@ -348,6 +357,8 @@ def buscar(arg):
         params["q"] = q
     if orden == "toplist":
         params["topRange"] = "1y"
+    elif orden == "top":
+        params["topRange"] = periodo
     minimo = str(o.get("minimo", ""))
     if re.fullmatch(r"\d{3,5}x\d{3,5}", minimo):
         if celular:                      # la pantalla del celular, de pie
@@ -462,6 +473,15 @@ def destino_de(c):
     return DESTINO_CELULAR if c.get("alto", 0) > c.get("ancho", 0) else DESTINO
 
 
+def ya_descargado(nombre):
+    """Ruta del archivo si ya está en alguno de los tres grupos, o ""."""
+    for carpeta in CARPETAS.values():
+        r = os.path.join(carpeta, nombre)
+        if os.path.exists(r):
+            return r
+    return ""
+
+
 def dato(i):
     if not RE_ID.match(i or ""):
         salir({"ok": False, "motivo": "Fondo no válido."}, 2)
@@ -474,8 +494,8 @@ def dato(i):
 def previa(i):
     c = dato(i)
     nombre = "wallhaven-%s.%s" % (i, extension(c["tipo"], c["ruta"]))
-    final = os.path.join(destino_de(c), nombre)
-    if os.path.exists(final):
+    final = ya_descargado(nombre)
+    if final:
         salir({"ok": True, "ruta": final})
     destino = os.path.join(COMPLETAS, nombre)
     if not os.path.exists(destino):
@@ -487,13 +507,14 @@ def previa(i):
     salir({"ok": True, "ruta": destino})
 
 
-def descargar(i):
+def descargar(i, grupo=None):
     c = dato(i)
     nombre = "wallhaven-%s.%s" % (i, extension(c["tipo"], c["ruta"]))
-    carpeta = destino_de(c)
+    ya = ya_descargado(nombre)          # ya está en algún grupo: no se duplica (se cambia con «Mover a…»)
+    if ya:
+        salir({"ok": True, "ruta": ya, "ya": True, "celular": os.path.dirname(ya) == DESTINO_CELULAR})
+    carpeta = CARPETAS.get(grupo) or destino_de(c)
     final = os.path.join(carpeta, nombre)
-    if os.path.exists(final):
-        salir({"ok": True, "ruta": final, "ya": True, "celular": carpeta == DESTINO_CELULAR})
     os.makedirs(carpeta, exist_ok=True)
     # Espacio libre: el tamaño del archivo y 100 MB de margen
     st = os.statvfs(carpeta)
@@ -589,6 +610,7 @@ def lista(arg):
         salir({"tipo": "error", "motivo": "Lista no válida."}, 2)
     tipo = o.get("tipo")
     celular = o.get("formato") == "celular"
+    grupo = o.get("grupo") if o.get("grupo") in CARPETAS else ""
     prop = proporcion_de(o)
     # +18 solo con la clave guardada y la contraseña del equipo ya puesta (la galería solo manda "adultos" así)
     adultos = o.get("adultos") is True and leer_clave() != ""
@@ -601,7 +623,7 @@ def lista(arg):
         dd = leer_json(DESCARGAS, {})
         cambio = False
         archivos = []
-        for carpeta in (DESTINO, DESTINO_CELULAR):
+        for carpeta in ([CARPETAS[grupo]] if grupo else (DESTINO, DESTINO_CELULAR)):
             for a in glob.glob(os.path.join(carpeta, "wallhaven-*.*")):
                 m = re.search(r"wallhaven-([a-z0-9]+)\.(jpg|png)$", a)
                 if m:
@@ -638,9 +660,12 @@ def lista(arg):
         if pureza != "sfw" and not adultos:        # lo +18 (o sin saber) solo con +18 desbloqueado
             continue
         an, al = int(c.get("ancho") or 0), int(c.get("alto") or 0)
-        if an and al and not (encaja(an, al, "", prop) if prop else (al > an) == celular):
+        # Descargados de Escritorio o Celular: todos los de su carpeta (el grupo manda, no la forma)
+        if a and grupo in ("escritorio", "celular"):
+            pass
+        elif an and al and not (encaja(an, al, "", prop) if prop else (al > an) == celular):
             continue
-        if not an and (prop < 1 if prop else celular) != a.startswith(DESTINO_CELULAR + os.sep):
+        elif not an and not grupo and (prop < 1 if prop else celular) != a.startswith(DESTINO_CELULAR + os.sep):
             continue
         items.append({"id": i, "ancho": an, "alto": al, "tam": int(c.get("tam") or 0), "tipo": c.get("tipo", ""),
                       "categoria": c.get("categoria", ""), "colores": [], "favoritos": 0, "pureza": pureza,
@@ -738,8 +763,8 @@ def main():
         buscar(a[1])
     elif a[0] == "previa" and len(a) == 2:
         previa(a[1])
-    elif a[0] == "descargar" and len(a) == 2:
-        descargar(a[1])
+    elif a[0] == "descargar" and (len(a) == 2 or (len(a) == 3 and a[2] in CARPETAS)):
+        descargar(a[1], a[2] if len(a) == 3 else None)
     elif a[0] == "lista" and len(a) == 2:
         lista(a[1])
     elif a[0] == "fav" and len(a) == 3 and a[2] in ("si", "no"):

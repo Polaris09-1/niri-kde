@@ -217,16 +217,74 @@ Item {
     function alternar(nombre) { barra.raiz.desplegable = barra.raiz.desplegable === nombre ? "" : nombre }
 
     readonly property var pestanaFiltros: barra.raiz.pestana === "movimiento" ? barra.mv : barra.raiz.pestana === "fondos" ? null : barra.wh
+    // En una pantalla estrecha (o de pie), el chip del monitor y Filtros solo con su icono
+    readonly property bool compacto: barra.width < 900
     Row {
         id: derecha
         anchors.right: parent.right
         y: 0
         spacing: 8
+        // Chip del monitor: icono con su forma + nombre ▾
+        Rectangle {
+            id: chipMonitor
+            readonly property var m: barra.raiz.monBarra
+            readonly property bool cel: barra.raiz.formato === "celular"
+            visible: !cel                 // Celular no es una pantalla: sin chip
+            readonly property real prop: cel ? 9 / 16 : m ? m.ancho / Math.max(1, m.alto) : 16 / 9
+            readonly property bool activo: barra.raiz.desplegable === "monitor"
+            width: filaChip.width + 28
+            height: 40
+            radius: 20
+            color: activo ? barra.raiz.conAlfa(barra.c.primary, 0.25)
+                          : barra.raiz.conAlfa(barra.c.surface, zonaChip.containsMouse ? 0.95 : 0.75)
+            border.color: barra.raiz.conAlfa(barra.c.primary, activo ? 1 : 0.5)
+            Behavior on color { ColorAnimation { duration: barra.raiz.dur(150) } }
+            Row {
+                id: filaChip
+                anchors.centerIn: parent
+                spacing: 9
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: chipMonitor.prop >= 1 ? 20 : Math.round(17 * chipMonitor.prop)
+                    height: chipMonitor.prop >= 1 ? Math.round(20 / chipMonitor.prop) : 17
+                    radius: 3
+                    color: "transparent"
+                    border.color: barra.c.primary
+                    border.width: 1.8
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !barra.compacto
+                    width: Math.min(implicitWidth, 220 * Math.max(1, barra.u))
+                    elide: Text.ElideRight
+                    text: chipMonitor.cel ? "Celular" : chipMonitor.m ? barra.raiz.nombreClaro(chipMonitor.m) : "Sin monitor"
+                    color: barra.c.surfaceText
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "▾"
+                    color: barra.c.surfaceText
+                    opacity: 0.7
+                    font.pixelSize: 12
+                    rotation: chipMonitor.activo ? 180 : 0
+                    Behavior on rotation { NumberAnimation { duration: barra.raiz.dur(150) } }
+                }
+            }
+            MouseArea {
+                id: zonaChip
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: barra.alternar("monitor")
+            }
+        }
         BotonBarra {
             id: botonFiltros
             visible: barra.pestanaFiltros !== null
             icono: "\u{F0236}"           // nf-md-filter_variant
-            texto: barra.u < 0.75 ? "" : "Filtros"
+            texto: barra.compacto ? "" : "Filtros"
             numero: barra.pestanaFiltros ? barra.pestanaFiltros.numFiltros : 0
             activo: barra.raiz.desplegable === "filtros"
             onPulsado: barra.alternar("filtros")
@@ -256,6 +314,19 @@ Item {
     Desplegable {
         raiz: barra.raiz
         c: barra.c
+        ancho: 440
+        abierto: barra.raiz.desplegable === "monitor"
+        contenido: menuMonitor
+        x: Math.max(-barra.x + 16, derecha.x + chipMonitor.x + chipMonitor.width - width)
+        y: 48
+    }
+    Component {
+        id: menuMonitor
+        MenuMonitor { raiz: barra.raiz; c: barra.c }
+    }
+    Desplegable {
+        raiz: barra.raiz
+        c: barra.c
         ancho: 360
         abierto: barra.raiz.desplegable === "personalizar"
         contenido: menuPersonalizar
@@ -275,58 +346,75 @@ Item {
                 font.bold: true
                 font.letterSpacing: 3
             }
-            // Interruptor: Sección +18
-            Item {
+            FilaInterruptor {
+                titulo: "Sección +18"
+                detalle: "Muestra la pestaña +18, aparte de las demás. Para entrar pide la contraseña del equipo."
+                encendido: barra.wh.seccion18
+                onCambiar: { barra.raiz.ponerSeccion18(!encendido); barra.raiz.desplegable = "" }
+            }
+            FilaInterruptor {
+                titulo: "Difuminar al grabar o compartir pantalla"
+                detalle: "Mientras grabas o compartes la pantalla, lo +18 sale siempre difuminado y no se usa de fondo. Apagado, queda el difuminado normal de Filtros."
+                encendido: barra.wh.difuminarExpuesto
+                onCambiar: barra.wh.difuminarExpuesto = !encendido
+            }
+        }
+    }
+
+    // Fila de Personalizar: título, explicación y un interruptor a la derecha
+    component FilaInterruptor: Item {
+        id: fila
+        property string titulo: ""
+        property string detalle: ""
+        property bool encendido: false
+        signal cambiar()
+        width: parent ? parent.width : 300
+        height: Math.max(colInt.implicitHeight, 26)
+        Column {
+            id: colInt
+            anchors.left: parent.left
+            anchors.right: interruptor.left
+            anchors.rightMargin: 14
+            spacing: 3
+            Text {
                 width: parent.width
-                height: Math.max(colInt.implicitHeight, 26)
-                Column {
-                    id: colInt
-                    anchors.left: parent.left
-                    anchors.right: interruptor.left
-                    anchors.rightMargin: 14
-                    spacing: 3
-                    Text {
-                        width: parent.width
-                        text: "Sección +18"
-                        color: barra.c.surfaceText
-                        font.pixelSize: 14
-                        font.bold: true
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        width: parent.width
-                        wrapMode: Text.WordWrap
-                        text: "Muestra la pestaña +18, aparte de las demás. Para entrar pide la contraseña del equipo."
-                        color: barra.c.surfaceText
-                        opacity: 0.7
-                        font.pixelSize: 12
-                    }
-                }
-                Rectangle {
-                    id: interruptor
-                    readonly property bool encendido: barra.wh.seccion18
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    width: 46
-                    height: 26
-                    radius: 13
-                    color: encendido ? barra.c.primary : barra.raiz.conAlfa(barra.c.surfaceText, 0.2)
-                    Behavior on color { ColorAnimation { duration: barra.raiz.dur(150) } }
-                    Rectangle {
-                        width: 20
-                        height: 20
-                        radius: 10
-                        y: 3
-                        x: interruptor.encendido ? 23 : 3
-                        color: interruptor.encendido ? barra.c.primaryText : barra.c.surface
-                        Behavior on x { NumberAnimation { duration: barra.raiz.dur(150); easing.type: Easing.OutCubic } }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { barra.raiz.ponerSeccion18(!interruptor.encendido); barra.raiz.desplegable = "" }
-                    }
-                }
+                wrapMode: Text.WordWrap
+                text: fila.titulo
+                color: barra.c.surfaceText
+                font.pixelSize: 14
+                font.bold: true
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: fila.detalle
+                color: barra.c.surfaceText
+                opacity: 0.7
+                font.pixelSize: 12
+            }
+        }
+        Rectangle {
+            id: interruptor
+            anchors.right: parent.right
+            anchors.top: parent.top
+            width: 46
+            height: 26
+            radius: 13
+            color: fila.encendido ? barra.c.primary : barra.raiz.conAlfa(barra.c.surfaceText, 0.2)
+            Behavior on color { ColorAnimation { duration: barra.raiz.dur(150) } }
+            Rectangle {
+                width: 20
+                height: 20
+                radius: 10
+                y: 3
+                x: fila.encendido ? 23 : 3
+                color: fila.encendido ? barra.c.primaryText : barra.c.surface
+                Behavior on x { NumberAnimation { duration: barra.raiz.dur(150); easing.type: Easing.OutCubic } }
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: fila.cambiar()
             }
         }
     }

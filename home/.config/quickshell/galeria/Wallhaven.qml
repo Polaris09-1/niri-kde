@@ -93,11 +93,20 @@ Item {
         if (wh.adultos) { wh.adultos = false; wh.buscar() }
     }
     // Filtros activos (distintos de los de fábrica), para el número del botón «Filtros»
-    readonly property int numFiltros: (wh.modo !== "buscar" ? 1 : 0)
-        + (wh.modo === "buscar" ? (aj.whCategorias !== "110" ? 1 : 0) + (aj.whOrden !== "toplist" ? 1 : 0) + (aj.whSoloGrandes ? 0 : 1) : 0)
-        + (aj.whFormato !== "escritorio" ? 1 : 0)
+    readonly property int numFiltros: (wh.modo !== "buscar" ? 1 : 0) + (wh.formato !== "escritorio" ? 1 : 0)
+        + (wh.modo === "buscar" ? (aj.whCategorias !== "110" ? 1 : 0) + (aj.whOrden !== "date_added" ? 1 : 0) + (wh.tamano !== "monitor" ? 1 : 0) : 0)
         + (wh.en18 && !aj.whDifuminar ? 1 : 0)
     function cerrarMenu() { wh.raiz.desplegable = "" }
+    // «1 resultado» · «2.147 resultados»
+    function textoTotal(n) {
+        var t = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".")
+        return t + (n === 1 ? " resultado" : " resultados")
+    }
+    // Dónde está ya descargado (su grupo)
+    function textoYa(r) {
+        var g = r !== "" ? wh.raiz.grupoDe(r) : ""
+        return g === "celular" ? "✓ Guardado (celular)" : g === "monitores" ? "✓ En Monitores" : "✓ En Mis fondos"
+    }
     function comprobar18(t) {
         if (wh.verificando18 || t.length === 0) return
         wh.error18 = ""
@@ -284,8 +293,20 @@ Item {
     readonly property var item: { wh.cambios; return mostrado >= 0 && mostrado < datos.length ? datos[mostrado] : null }
     readonly property var elegido: { wh.cambios; return seleccion >= 0 && seleccion < datos.length ? datos[seleccion] : null }
     // Para el fondo difuminado y la paleta: la miniatura grande (rápida de leer y de pasar por matugen)
-    // Grabando o compartiendo la pantalla: lo +18 (o de pureza desconocida) se difumina siempre y no se usa de fondo
-    readonly property bool expuesto: wh.raiz.expuesto
+    // Grabando o compartiendo la pantalla: lo +18 (o de pureza desconocida) se difumina siempre y no se usa de fondo.
+    // Se puede apagar en Personalizar («Difuminar al grabar o compartir pantalla», aj.whDifuminarExpuesto) o, solo
+    // mientras dure, con «Mostrar igual» del aviso (mostrarIgual: no se guarda y se olvida al dejar de grabar/compartir).
+    // Apagado, queda el difuminado normal («Difuminar» de Filtros → Contenido).
+    property bool mostrarIgual: false
+    readonly property bool expuestoReal: wh.raiz.expuesto
+    onExpuestoRealChanged: if (!expuestoReal) mostrarIgual = false
+    readonly property bool expuesto: wh.expuestoReal && aj.whDifuminarExpuesto && !wh.mostrarIgual
+    property alias difuminarExpuesto: aj.whDifuminarExpuesto
+    // «Mostrar igual»: deja de difuminar a la fuerza hasta que se deje de grabar o compartir
+    function mostrarIgualAhora() {
+        wh.mostrarIgual = true
+        wh.raiz.avisar("Se muestra lo +18 hasta que dejes de grabar o compartir la pantalla")
+    }
     function oculto18(it) { return wh.expuesto && it !== null && it !== undefined && it.pureza !== "sfw" }
     // wh.cambios: las miniaturas llegan después y se apuntan en el mismo objeto (item no cambia)
     readonly property string vistaRuta: { wh.cambios; return item && !wh.oculto18(item) ? (item.grande || item.mini || "") : "" }
@@ -299,9 +320,9 @@ Item {
     property bool avisoError: false
 
     function descargado(i) {
-        wh.raiz.versionWh; wh.versionCel
+        wh.raiz.versionWh; wh.versionCel; wh.raiz.versionMon
         if (!i) return ""
-        return wh.raiz.descargados[i] || wh.celulares[i] || ""
+        return wh.raiz.descargados[i] || wh.celulares[i] || wh.raiz.descargadosMonWh[i] || ""
     }
     // Fondos de celular descargados: carpeta aparte, no salen en "Mis fondos" del escritorio
     readonly property string carpetaCelular: Quickshell.env("HOME") + "/Pictures/wallpapers/celular"
@@ -323,6 +344,9 @@ Item {
         return p ? p.ancho / Math.max(1, p.alto) : 16 / 9
     }
     readonly property bool dePie: wh.propTarjeta < 1
+    // Qué se busca: Horizontales (panorámicos) o Verticales según cómo esté el monitor elegido; si se gira, cambia sola
+    readonly property string formaBusqueda: wh.monitor ? (wh.monitor.vertical ? "celular" : "escritorio") : wh.formato
+    onFormaBusquedaChanged: if (wh.yaBusco) { esperaBuscar.interval = 250; esperaBuscar.restart() }
     readonly property string claveMonitor: wh.monitor ? wh.monitor.conector + " " + wh.minimoAqui : ""
     onClaveMonitorChanged: if (wh.yaBusco) { esperaBuscar.interval = 250; esperaBuscar.restart() }
     readonly property string minimoAqui: wh.monitor ? wh.monitor.ancho + "x" + wh.monitor.alto : wh.minimo
@@ -360,16 +384,45 @@ Item {
         JsonAdapter {
             id: aj
             property string whCategorias: "110"
-            property string whOrden: "toplist"
-            property bool whSoloGrandes: true
+            property string whOrden: "date_added"       // ver «ordenes» (Todos = date_added); "top" usa whPeriodo
+            property string whPeriodo: "1w"             // Top: 1d | 1w | 1M
+            property string whTamano: ""                // cualquiera | monitor | 2k | 4k ("" = aún sin elegir: sale de whSoloGrandes)
+            property bool whSoloGrandes: true           // el interruptor viejo «Mínimo …»: solo para pasarlo a whTamano
             property string whFormato: "escritorio"     // escritorio | monitores | celular
             property bool whDifuminar: true             // miniaturas +18 difuminadas hasta pasar el cursor
+            property bool whDifuminarExpuesto: true     // grabando o compartiendo: +18 siempre difuminado (Personalizar)
             property bool seccion18: false              // Personalizar → «Sección +18» (pestaña aparte)
         }
-        // Los órdenes que ya no se ofrecen (Todos, Relevancia) pasan a Destacados
-        onLoaded: if (["toplist", "date_added", "random"].indexOf(aj.whOrden) < 0) aj.whOrden = "toplist"
+        // Valores guardados por versiones viejas: cada uno a su equivalente (nunca todo a Destacados)
+        onLoaded: {
+            var o = wh.equivalenteOrden[aj.whOrden]
+            if (o === undefined) o = wh.ordenes.some(x => x.k === aj.whOrden) ? aj.whOrden : "date_added"
+            if (o !== aj.whOrden) aj.whOrden = o
+            if (["1d", "1w", "1M"].indexOf(aj.whPeriodo) < 0) aj.whPeriodo = "1w"
+            if (["cualquiera", "monitor", "2k", "4k"].indexOf(aj.whTamano) < 0) aj.whTamano = aj.whSoloGrandes ? "monitor" : "cualquiera"
+        }
     }
     property alias seccion18: aj.seccion18
+
+    // ===== Orden, periodo y tamaño =====
+    // Las claves son las de la API de Wallhaven, salvo "top" (toplist con periodo elegible; "toplist" = Destacados, 1 año).
+    // «Todos» (predeterminado) = todos los que cumplan los filtros, sin periodo, los más nuevos primero (date_added)
+    readonly property var ordenes: [
+        { n: "Todos", k: "date_added" }, { n: "Destacados", k: "toplist" }, { n: "Aleatorio", k: "random" },
+        { n: "Más vistos", k: "views" }, { n: "Más favoritos", k: "favorites" }, { n: "Top", k: "top" },
+        { n: "Tendencia", k: "hot" }, { n: "Relevancia", k: "relevance" }]
+    // Valores viejos → los de ahora («favorites» se llamó «Todos» hasta el 2026-12-05: hoy es Más favoritos;
+    // «Recientes» (date_added) se llama ahora «Todos»)
+    readonly property var equivalenteOrden: ({ favorites: "favorites", todos: "date_added", recientes: "date_added", relevance: "relevance",
+                                               toplist: "toplist", date_added: "date_added", random: "random" })
+    readonly property var periodos: [{ n: "Día", k: "1d" }, { n: "Semana", k: "1w" }, { n: "Mes", k: "1M" }]
+    readonly property string tamano: ["cualquiera", "monitor", "2k", "4k"].indexOf(aj.whTamano) >= 0 ? aj.whTamano : "monitor"
+    // Mínimo que se pide a Wallhaven (wallhaven.py lo pone de pie si se buscan verticales)
+    readonly property string minimoElegido: wh.tamano === "cualquiera" ? "" : wh.tamano === "2k" ? "2560x1440"
+                                          : wh.tamano === "4k" ? "3840x2160" : wh.minimoAqui
+    function cambiarTamano(t) { aj.whTamano = t; esperaBuscar.interval = 250; esperaBuscar.restart() }
+    function cambiarPeriodo(p) { aj.whPeriodo = p; if (aj.whOrden !== "top") aj.whOrden = "top"; esperaBuscar.interval = 250; esperaBuscar.restart() }
+    function todasCategorias() { aj.whCategorias = "111"; esperaBuscar.interval = 250; esperaBuscar.restart() }
 
     function activar() {
         if (!wh.yaBusco) wh.buscar()
@@ -389,7 +442,6 @@ Item {
         // El interruptor es común con "Mis fondos": solo se busca si ya se usó esta pestaña
         if (wh.yaBusco) { esperaBuscar.interval = 250; esperaBuscar.restart() }
     }
-    function cambiarGrandes() { aj.whSoloGrandes = !aj.whSoloGrandes; esperaBuscar.interval = 250; esperaBuscar.restart() }
     function cambiarTexto(t) {
         if (t === wh.texto && wh.etiquetaId === 0) return
         wh.etiquetaId = 0           // escribir a mano deja de buscar por etiqueta
@@ -456,13 +508,12 @@ Item {
     }
 
     function peticion(pag) {
-        var orden = aj.whOrden === "relevance" && wh.texto.trim() === "" ? "toplist" : aj.whOrden
+        var orden = aj.whOrden === "relevance" && wh.texto.trim() === "" && wh.etiquetaId === 0 ? "date_added" : aj.whOrden
         // Por etiqueta: exactamente esa (id:N de Wallhaven), no el texto suelto
         return JSON.stringify({ q: wh.etiquetaId > 0 ? "id:" + wh.etiquetaId : wh.texto, categorias: aj.whCategorias, orden: orden,
-                                minimo: aj.whSoloGrandes ? wh.minimoAqui : "", pagina: pag,
+                                periodo: aj.whPeriodo, minimo: wh.minimoElegido, pagina: pag,
                                 semilla: pag > 1 ? wh.semilla : "", adultos: wh.adultos && wh.hayClave && wh.desbloqueado18,
-                                formato: wh.monitor ? "monitor" : wh.formato,
-                                proporcion: wh.monitor ? wh.monitor.ancho / wh.monitor.alto : 0,
+                                formato: wh.formaBusqueda, proporcion: 0,
                                 // Huellas de lo ya mostrado: wallhaven.py no repite una foto subida otra vez
                                 huellas: pag > 1 ? wh.datos.map(d => d.huella || "").filter(h => h !== "") : [] })
     }
@@ -492,8 +543,7 @@ Item {
     property var pendiente: null
     function lanzar(pag) {
         var cmd = wh.modo === "buscar" ? [wh.script, "buscar", wh.peticion(pag)]
-                : [wh.script, "lista", JSON.stringify({ tipo: wh.modo, formato: wh.monitor ? "monitor" : wh.formato,
-                                                         proporcion: wh.monitor ? wh.monitor.ancho / wh.monitor.alto : 0,
+                : [wh.script, "lista", JSON.stringify({ tipo: wh.modo, formato: wh.formaBusqueda, proporcion: 0, grupo: wh.formato,
                                                          adultos: wh.adultos && wh.hayClave && wh.desbloqueado18 })]
         wh.pendiente = { gen: wh.gen, cmd: cmd }
         if (pBuscar.running) pBuscar.running = false      // al terminar arranca la pendiente
@@ -603,7 +653,8 @@ Item {
         wh.puntoAplicar = Qt.point(x, y)
         wh.aviso = ""
         wh.descargando = it.id
-        pDescarga.command = [wh.script, "descargar", it.id]
+        // Al grupo del destino elegido (Escritorio · Monitores · Celular), sin preguntar
+        pDescarga.command = [wh.script, "descargar", it.id, wh.formato]
         pDescarga.running = true
     }
     Process {
@@ -619,11 +670,21 @@ Item {
                     wh.aviso = d && d.motivo ? d.motivo : "No se pudo descargar."
                     return
                 }
+                var grupo = wh.raiz.grupoDe(d.ruta)
+                if (grupo === "monitores") {
+                    wh.raiz.refrescarMonitores(d.ruta)
+                    if (wh.aplicarAlTerminar) { wh.raiz.aplicar(d.ruta, wh.puntoAplicar.x, wh.puntoAplicar.y); return }
+                    wh.avisoError = false
+                    wh.aviso = d.ya ? "Ya estaba en Mis fondos → Monitores" : "Guardado en Mis fondos → Monitores"
+                    quitarAviso.restart()
+                    return
+                }
                 if (d.celular) {
+                    wh.raiz.refrescarCelular()
                     var e = Object.assign({}, wh.extraCel)
                     e[id] = d.ruta
                     wh.extraCel = e
-                    celModelo.folder = ""
+                    celModelo.folder = "file:///nonexistent/galeria"      // nunca "": listaría la carpeta de arranque
                     celModelo.folder = "file://" + wh.carpetaCelular
                     wh.leerCelulares()
                     if (wh.aplicarAlTerminar) { wh.raiz.aplicar(d.ruta, wh.puntoAplicar.x, wh.puntoAplicar.y); return }
@@ -858,6 +919,48 @@ Item {
             }
         }
 
+
+        // ----- «N resultados ↻» (pequeño, sobre la cuadrícula): ↻ repite la vista; en Aleatorio trae otros -----
+        Row {
+            id: filaTotal
+            visible: !wh.bloqueada && wh.yaBusco
+            anchors.top: controles.bottom
+            anchors.left: zonaRejilla.left
+            anchors.leftMargin: 6
+            height: 20
+            spacing: 6
+            z: 2
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: wh.buscando ? "Buscando…" : wh.textoTotal(wh.modo === "buscar" ? wh.total : wh.datos.length)
+                color: wh.c.surfaceText
+                opacity: 0.6
+                font.pixelSize: 11
+            }
+            Rectangle {
+                id: botonRecargar
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                radius: 10
+                color: zonaRecargar.containsMouse ? wh.raiz.conAlfa(wh.c.primary, 0.25) : "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    text: "↻"
+                    color: zonaRecargar.containsMouse ? wh.c.primary : wh.c.surfaceText
+                    opacity: zonaRecargar.containsMouse ? 1 : 0.6
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+                MouseArea {
+                    id: zonaRecargar
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: wh.buscar()
+                }
+            }
+        }
 
         // ----- Cuadrícula de resultados -----
         Item {
@@ -1143,11 +1246,34 @@ Item {
                 }
                 Rectangle {
                     visible: wh.oculto18(wh.item)
+                    z: 2                                    // encima de zonaVista (clic = verla en grande)
                     anchors.centerIn: parent
-                    width: textoOculta.width + 28; height: 30; radius: 15
+                    width: Math.min(parent.width - 24, filaOculta.implicitWidth + 16)
+                    height: 34; radius: 17
                     color: wh.raiz.conAlfa(wh.c.surface, 0.9)
                     border.color: wh.c.primary
-                    Text { id: textoOculta; anchors.centerIn: parent; text: "+18 · difuminada mientras grabas o compartes"; color: wh.c.primary; font.pixelSize: 12; font.bold: true }
+                    MouseArea { anchors.fill: parent }       // el clic en el aviso no abre el visor
+                    Row {
+                        id: filaOculta
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 12
+                        spacing: 10
+                        Text {
+                            id: textoOculta
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, vista.width - 24 - 16 - 12 - 10 - mostrarIgualVista.width)
+                            elide: Text.ElideRight
+                            text: "+18 · difuminada mientras grabas o compartes"
+                            color: wh.c.primary; font.pixelSize: 12; font.bold: true
+                        }
+                        Chip {
+                            id: mostrarIgualVista
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 26
+                            texto: "Mostrar igual"
+                            onElegir: wh.mostrarIgualAhora()
+                        }
+                    }
                 }
                 // Clic: verla a pantalla completa en alta resolución
                 MouseArea {
@@ -1197,7 +1323,7 @@ Item {
                     anchors.margins: 14
                     width: textoYa.width + 22; height: 26; radius: 13
                     color: wh.c.primary
-                    Text { id: textoYa; anchors.centerIn: parent; text: wh.item && wh.descargado(wh.item.id).indexOf("/celular/") >= 0 ? "✓ Guardado (celular)" : "✓ En Mis fondos"; color: wh.c.primaryText; font.pixelSize: 11; font.bold: true }
+                    Text { id: textoYa; anchors.centerIn: parent; text: wh.textoYa(wh.item ? wh.descargado(wh.item.id) : ""); color: wh.c.primaryText; font.pixelSize: 11; font.bold: true }
                 }
             }
 
@@ -1377,7 +1503,7 @@ Item {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: wh.elegido === null && wh.datos.length > 0
-                text: wh.raiz.formato === "monitores" && wh.raiz.selMon ? "Fondos con la forma de «" + wh.raiz.selMon.nombre + "» (" + wh.raiz.selMon.ancho + "×" + wh.raiz.selMon.alto + "). «Descargar y aplicar» lo pone solo en ese monitor."
+                text: wh.raiz.formato === "monitores" && wh.raiz.selMon ? "Fondos " + (wh.raiz.selMon.vertical ? "verticales" : "horizontales") + " para «" + wh.raiz.nombreClaro(wh.raiz.selMon) + "» (" + wh.raiz.selMon.ancho + "×" + wh.raiz.selMon.alto + "). «Descargar y aplicar» lo pone solo en ese monitor."
                       : wh.raiz.formato === "celular" ? "Fondos para celular: se guardan en Imágenes → wallpapers → celular y no se usan en el escritorio. Clic para elegir; doble clic para descargar."
                                  : "Clic en un fondo para elegirlo; doble clic para descargarlo y aplicarlo."
                 color: wh.c.surfaceText
@@ -1494,6 +1620,7 @@ Item {
         }
 
         Text {
+            id: textoVisorOculta
             visible: wh.oculto18(visor.it)
             anchors.centerIn: parent
             width: parent.width - 80
@@ -1503,6 +1630,14 @@ Item {
             color: wh.c.surfaceText
             font.pixelSize: 16
             font.bold: true
+        }
+        Chip {
+            visible: wh.oculto18(visor.it)
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: textoVisorOculta.bottom
+            anchors.topMargin: 16
+            texto: "Mostrar igual"
+            onElegir: wh.mostrarIgualAhora()
         }
         // Barra de arriba: datos, estado y cerrar
         Rectangle {
@@ -1599,7 +1734,7 @@ Item {
             Seccion {
                 titulo: wh.en18 ? "ORIGEN" : "MOSTRAR"
                 Repeater {
-                    model: wh.en18 ? [{ n: "Wallhaven", k: "buscar" }, { n: "Descargados", k: "descargados" }]
+                    model: wh.en18 ? [{ n: "Wallhaven", k: "buscar" }, { n: "★ Favoritos", k: "favoritos" }, { n: "Descargados", k: "descargados" }]
                                    : [{ n: "Resultados", k: "buscar" }, { n: "★ Favoritos", k: "favoritos" }, { n: "Descargados", k: "descargados" }]
                     delegate: Chip {
                         required property var modelData
@@ -1609,16 +1744,39 @@ Item {
                     }
                 }
             }
+            // A qué grupo va lo descargado (el mismo ajuste que los chips de Mis fondos y el chip del monitor)
+            Seccion {
+                titulo: "DESTINO"
+                Repeater {
+                    model: wh.raiz.formatos
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: wh.formato === modelData.k
+                        onElegir: { wh.raiz.cambiarFormato(modelData.k); wh.cerrarMenu() }
+                    }
+                }
+            }
             Seccion {
                 visible: wh.modo === "buscar"
                 titulo: "CATEGORÍA"
+                Chip {
+                    texto: "Todas"
+                    activo: aj.whCategorias === "111"
+                    onElegir: wh.todasCategorias()
+                }
+                // Se pueden marcar varias (al menos una)
                 Repeater {
                     model: [{ n: "General", k: 0 }, { n: "Anime", k: 1 }, { n: "Personas", k: 2 }]
                     delegate: Chip {
                         required property var modelData
                         texto: modelData.n
-                        activo: aj.whCategorias.charAt(modelData.k) === "1"
-                        onElegir: wh.cambiarCategoria(modelData.k)
+                        activo: aj.whCategorias !== "111" && aj.whCategorias.charAt(modelData.k) === "1"
+                        onElegir: {
+                            // Desde «Todas», tocar una deja solo esa
+                            if (aj.whCategorias === "111") { aj.whCategorias = ["100", "010", "001"][modelData.k]; esperaBuscar.interval = 250; esperaBuscar.restart() }
+                            else wh.cambiarCategoria(modelData.k)
+                        }
                     }
                 }
             }
@@ -1626,37 +1784,48 @@ Item {
                 visible: wh.modo === "buscar"
                 titulo: "ORDEN"
                 Repeater {
-                    model: [{ n: "Destacados", k: "toplist" }, { n: "Recientes", k: "date_added" }, { n: "Aleatorio", k: "random" }]
+                    model: wh.ordenes
                     delegate: Chip {
                         required property var modelData
                         texto: modelData.n
                         activo: aj.whOrden === modelData.k
-                        onElegir: { wh.cambiarOrden(modelData.k); wh.cerrarMenu() }
+                        // Relevancia solo tiene sentido con algo escrito
+                        apagado: modelData.k === "relevance" && wh.texto.trim() === "" && wh.etiquetaId === 0
+                        onElegir: {
+                            if (apagado) { wh.raiz.avisar("Relevancia: escribe antes algo en el buscador"); return }
+                            wh.cambiarOrden(modelData.k)
+                            if (modelData.k !== "top") wh.cerrarMenu()      // Top deja elegir el periodo
+                        }
+                    }
+                }
+            }
+            Seccion {
+                visible: wh.modo === "buscar" && aj.whOrden === "top"
+                titulo: "PERIODO"
+                Repeater {
+                    model: wh.periodos
+                    delegate: Chip {
+                        required property var modelData
+                        texto: modelData.n
+                        activo: aj.whPeriodo === modelData.k
+                        onElegir: { wh.cambiarPeriodo(modelData.k); wh.cerrarMenu() }
                     }
                 }
             }
             Seccion {
                 visible: wh.modo === "buscar"
-                titulo: "TAMAÑO"
-                Chip {
-                    texto: "Mínimo " + (wh.minimoAqui !== "" ? wh.minimoAqui.replace("x", "×") : "tu pantalla")
-                    activo: aj.whSoloGrandes
-                    onElegir: wh.cambiarGrandes()
-                }
-            }
-            // Hasta la fase 1b (chip del monitor en la barra), la forma se elige aquí
-            Seccion {
-                titulo: "FORMA"
+                titulo: "TAMAÑO MÍNIMO"
                 Repeater {
-                    model: wh.raiz.formatos
+                    model: [{ n: "Cualquiera", k: "cualquiera" },
+                            { n: "Mi monitor" + (wh.minimoAqui !== "" ? " · " + wh.minimoAqui.replace("x", "×") : ""), k: "monitor" },
+                            { n: "2K", k: "2k" }, { n: "4K", k: "4k" }]
                     delegate: Chip {
                         required property var modelData
                         texto: modelData.n
-                        activo: wh.formato === modelData.k
-                        onElegir: { wh.raiz.cambiarFormato(modelData.k); if (modelData.k !== "monitores") wh.cerrarMenu() }
+                        activo: wh.tamano === modelData.k
+                        onElegir: { wh.cambiarTamano(modelData.k); wh.cerrarMenu() }
                     }
                 }
-                ElegirMonitor { raiz: wh.raiz; paleta: wh.c; visible: wh.monitores }
             }
             Seccion {
                 visible: wh.en18
@@ -1665,7 +1834,7 @@ Item {
                     texto: wh.expuesto ? "Difuminar · grabando o compartiendo" : "Difuminar"
                     activo: aj.whDifuminar || wh.expuesto
                     onElegir: {
-                        if (wh.expuesto) wh.raiz.avisar("Mientras grabas o compartes la pantalla, lo +18 siempre sale difuminado")
+                        if (wh.expuesto) wh.raiz.avisar("Mientras grabas o compartes la pantalla, lo +18 siempre sale difuminado (se cambia en Personalizar)")
                         else aj.whDifuminar = !aj.whDifuminar
                     }
                 }

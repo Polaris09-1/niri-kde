@@ -1,11 +1,11 @@
 [colors.primary]
-background = "#151313"
-foreground = "#e8e1e0"
+background = "#141314"
+foreground = "#e6e1e2"
 
 [colors.cursor]
-text = "#3e2c2a"
-cursor = "#ddc0bd"
+text = "#332f39"
+cursor = "#cbc4d1"
 
 [colors.selection]
-text = "#ffe5e2"
-background = "#5d4846"
+text = "#9b94a1"
+background = "#020105"

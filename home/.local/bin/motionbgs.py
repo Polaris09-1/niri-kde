@@ -31,6 +31,9 @@ LLAMADAS = os.path.join(RUN, "llamadas.json")
 HOME = os.path.expanduser("~")
 DESTINO = os.environ.get("MOTIONBGS_DESTINO") or os.path.join(HOME, "Pictures", "wallpapers", "motionbgs")
 DESTINO_CEL = os.environ.get("MOTIONBGS_DESTINO_CELULAR") or os.path.join(HOME, "Pictures", "wallpapers", "celular")
+DESTINO_MON = os.environ.get("MOTIONBGS_DESTINO_MONITORES") or os.path.join(HOME, "Pictures", "wallpapers", "monitores")
+# Cada fondo pertenece a un grupo por su carpeta (no por su forma): la galería dice cuál al descargar
+CARPETAS = {"escritorio": DESTINO, "monitores": DESTINO_MON, "celular": DESTINO_CEL}
 ESTADO = os.environ.get("MOTIONBGS_ESTADO") or os.path.join(HOME, ".local", "state", "galeria")
 FAVS = os.path.join(ESTADO, "motionbgs-favoritos.json")
 DESCARGAS = os.path.join(ESTADO, "motionbgs-descargas.json")
@@ -334,16 +337,20 @@ def bajar_video(url, destino, maximo):
         raise
 
 
-def destino_de(i):
+def destino_de(i, grupo=None):
     movil, slug = partir_id(i)
-    return os.path.join(DESTINO_CEL if movil else DESTINO, "motionbgs-%s.mp4" % slug), movil
+    carpeta = CARPETAS.get(grupo) or (DESTINO_CEL if movil else DESTINO)
+    return os.path.join(carpeta, "motionbgs-%s.mp4" % slug), movil
 
 
-def descargar(i):
+def descargar(i, grupo=None):
     movil, slug = partir_id(i)
-    destino, _ = destino_de(i)
-    if os.path.exists(destino):
-        salir({"ok": True, "ruta": destino, "celular": movil, "ya": True})
+    # Ya está en algún grupo: no se duplica (se cambia con «Mover a…»)
+    for carpeta in CARPETAS.values():
+        ya = os.path.join(carpeta, "motionbgs-%s.mp4" % slug)
+        if os.path.exists(ya):
+            salir({"ok": True, "ruta": ya, "celular": carpeta == DESTINO_CEL, "ya": True})
+    destino, _ = destino_de(i, grupo)
     try:
         d = detalle(i)
     except Exception as e:
@@ -401,7 +408,8 @@ def lista(arg):
                              | {"movil": movil})
     else:
         reg = leer_json(DESCARGAS, {})
-        carpeta = DESTINO_CEL if movil else DESTINO
+        grupo = o.get("grupo")
+        carpeta = CARPETAS[grupo] if grupo in CARPETAS else (DESTINO_CEL if movil else DESTINO)
         archivos = sorted(glob.glob(os.path.join(carpeta, "motionbgs-*.mp4")), key=os.path.getmtime, reverse=True)
         for ruta in archivos:
             slug = os.path.basename(ruta)[len("motionbgs-"):-4]
@@ -442,8 +450,8 @@ def main():
         buscar(a[1])
     elif a and a[0] == "previa" and len(a) == 2:
         previa(a[1])
-    elif a and a[0] == "descargar" and len(a) == 2:
-        descargar(a[1])
+    elif a and a[0] == "descargar" and (len(a) == 2 or (len(a) == 3 and a[2] in CARPETAS)):
+        descargar(a[1], a[2] if len(a) == 3 else None)
     elif a and a[0] == "fav" and len(a) == 3 and a[2] in ("si", "no"):
         fav(a[1], a[2] == "si")
     elif a and a[0] == "lista" and len(a) == 2:

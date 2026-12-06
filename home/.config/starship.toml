@@ -14,14 +14,14 @@ format = """\
 $character"""
 
 [palettes.matugen]
-primary = "#ddc0bd"
-on_primary = "#3e2c2a"
-superficie = "#373434"
-on_surface = "#e8e1e0"
-secondary_container = "#4f4443"
-on_secondary_container = "#eddcdb"
-tertiary_container = "#42504a"
-on_tertiary_container = "#dfeee6"
+primary = "#cbc4d1"
+on_primary = "#332f39"
+superficie = "#363435"
+on_surface = "#e6e1e2"
+secondary_container = "#4b484d"
+on_secondary_container = "#e8e2e8"
+tertiary_container = "#020100"
+on_tertiary_container = "#9e958a"
 error = "#ffb4ab"
 
 [os]

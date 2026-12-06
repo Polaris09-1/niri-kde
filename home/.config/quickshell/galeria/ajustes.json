@@ -1,8 +1,11 @@
 {
   "seccion18": false,
-  "whCategorias": "001",
+  "whCategorias": "011",
   "whDifuminar": true,
+  "whDifuminarExpuesto": true,
   "whFormato": "escritorio",
-  "whOrden": "toplist",
-  "whSoloGrandes": true
+  "whOrden": "date_added",
+  "whPeriodo": "1M",
+  "whSoloGrandes": true,
+  "whTamano": "2k"
 }

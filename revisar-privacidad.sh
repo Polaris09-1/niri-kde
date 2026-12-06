@@ -56,10 +56,10 @@ if [ -f "$disenos" ] && ! jq -e '[.. | objects | select(has("elementos")) | .ele
     echo "-- $disenos contiene iconos, grupos o el nombre del saludo (o no se puede leer)"
     grave=1
 fi
-# Galería: «Difuminar» encendido y nada de +18 guardado
+# Galería: «Difuminar» y «Difuminar al grabar o compartir» encendidos y nada de +18 guardado
 galaj="home/.config/quickshell/galeria/ajustes.json"
-if [ -f "$galaj" ] && ! jq -e '(.whDifuminar != false) and (.seccion18 != true) and (has("adultos") | not)' "$galaj" >/dev/null 2>&1; then
-    echo "-- $galaj tiene «Difuminar» apagado, «Sección +18» encendida o +18 guardado (o no se puede leer)"
+if [ -f "$galaj" ] && ! jq -e '(.whDifuminar != false) and (.whDifuminarExpuesto != false) and (.seccion18 != true) and (has("adultos") | not)' "$galaj" >/dev/null 2>&1; then
+    echo "-- $galaj tiene «Difuminar» o «Difuminar al grabar o compartir» apagado, «Sección +18» encendida o +18 guardado (o no se puede leer)"
     grave=1
 fi
 # Wallhaven: la clave de la cuenta y los fondos +18 descargados (sin mostrarlos)

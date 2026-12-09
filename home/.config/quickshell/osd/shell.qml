@@ -43,7 +43,11 @@ ShellRoot {
     property int brillo: -1
     property bool mayus: false
 
-    property string tipo: "volumen"       // volumen | micro | brillo | mayus
+    property string tipo: "volumen"       // volumen | micro | brillo | mayus | libre
+    // Pastilla "libre" (IPC pastilla): la usan el idioma del teclado y la rueda del X66
+    property string libreIcono: ""
+    property string libreTexto: ""
+    property real libreValor: -1          // 0..1 = con barra; < 0 = solo texto
     property bool activo: false
 
     function ic(cp) { return String.fromCodePoint(cp) }
@@ -173,9 +177,10 @@ ShellRoot {
     }
 
     // ===== Lo que se muestra =====
-    readonly property bool conBarra: root.tipo === "volumen" || root.tipo === "brillo"
+    readonly property bool conBarra: root.tipo === "volumen" || root.tipo === "brillo" || (root.tipo === "libre" && root.libreValor >= 0)
     readonly property real valor: root.tipo === "volumen" ? (root.silencio ? 0 : root.volumen / 100)
-                                : root.tipo === "brillo" ? Math.max(0, root.brillo) / 100 : 0
+                                : root.tipo === "brillo" ? Math.max(0, root.brillo) / 100
+                                : root.tipo === "libre" ? Math.max(0, Math.min(1, root.libreValor)) : 0
     readonly property string icono: {
         if (root.tipo === "volumen") {
             if (root.silencio || root.volumen === 0) return ic(0xF075F)
@@ -185,12 +190,14 @@ ShellRoot {
         }
         if (root.tipo === "brillo") return ic(root.brillo < 34 ? 0xF00DE : root.brillo < 67 ? 0xF00DF : 0xF00E0)
         if (root.tipo === "micro") return ic(root.microMudo ? 0xF036D : 0xF036C)
+        if (root.tipo === "libre") return root.libreIcono
         return ic(0xF0632)
     }
     readonly property string texto: {
         if (root.tipo === "volumen") return root.silencio ? "mudo" : root.volumen + "%"
         if (root.tipo === "brillo") return root.brillo < 0 ? "…" : root.brillo + "%"
         if (root.tipo === "micro") return root.microMudo ? "Micrófono silenciado" : "Micrófono activo"
+        if (root.tipo === "libre") return root.libreTexto
         return root.mayus ? "Bloq Mayús activado" : "Bloq Mayús desactivado"
     }
     // Apagado (mudo, micro silenciado, Mayús desactivado) se ve más tenue
@@ -312,6 +319,15 @@ ShellRoot {
         }
         // Mostrar sin cambiar nada (para probar): volumen | micro | brillo | mayus
         function mostrar(tipo: string): string { root.mostrar(tipo); return tipo }
+        // Pastilla con icono (código hexadecimal de Nerd Font, p. ej. "F030C"), texto y barra opcional (valor 0..100; -1 = sin barra)
+        function pastilla(icono: string, texto: string, valor: int): string {
+            var cp = parseInt(icono, 16)
+            root.libreIcono = isNaN(cp) ? icono : root.ic(cp)
+            root.libreTexto = texto
+            root.libreValor = valor < 0 ? -1 : valor / 100
+            root.mostrar("libre")
+            return texto
+        }
         function info(): string {
             return JSON.stringify({ activo: root.activo, tipo: root.tipo, volumen: root.volumen,
                 silencio: root.silencio, micro_mudo: root.microMudo, brillo: root.brillo,

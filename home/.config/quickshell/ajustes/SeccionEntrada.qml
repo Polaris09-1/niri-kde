@@ -61,6 +61,9 @@ Column {
         return "#" + h(col.r) + h(col.g) + h(col.b)
     }
 
+    // Idiomas del teclado (lista ordenable y «Añadir idioma»)
+    Idiomas { raiz: c.raiz; width: parent.width }
+
     Etiqueta { s: c.raiz; tema: c.tema; texto: "Luz del teclado" }
 
     // Sin teclado RGB compatible: solo un aviso (las opciones siguen en el buscador)

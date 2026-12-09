@@ -973,6 +973,7 @@ Scope {
         }
         function mosaico(id: string): string { root.mosaicoAbierto = id; return root.mosaicoAbierto }
         function alternarMosaico(id: string): void { root.alternarMosaico(id) }
+        function idioma(): string { return JSON.stringify({ nombres: root.tecladoNombres, idx: root.tecladoIdx, corto: root.idiomaCorto, visible: root.verIdioma }) }
         // Desde el dock: en el monitor del dock que recibió el clic
         function paginaEn(nombre: string, salida: string): string { root.abrirPagina(nombre, root.barraDe(salida)); return root.pagina }
         // Grabar pantalla: inicia (pantalla completa, último audio elegido) o detiene
@@ -1062,10 +1063,53 @@ Scope {
         command: ["niri", "msg", "-j", "event-stream"]
         running: true
         stdout: SplitParser {
-            onRead: data => refrescoNiri.restart()
+            onRead: data => {
+                refrescoNiri.restart()
+                if (data.indexOf("KeyboardLayout") >= 0) root.eventoTeclado(data)
+            }
         }
         onExited: reinicioEventos.start()
     }
+
+    // ===== Idioma del teclado (niri: KeyboardLayoutsChanged / KeyboardLayoutSwitched) =====
+    // Los códigos ("us", "latam"…) salen de Ajustes (niri.kb.idiomas, mismo valor de fábrica que en Catalogo.qml);
+    // niri solo da los nombres en inglés. La pastilla del OSD sale solo al cambiar (no al arrancar ni al recargar).
+    property var tecladoNombres: []
+    property int tecladoIdx: -1
+    readonly property var tecladoCodigos: root.opc("niri.kb.idiomas", ["us", "latam"])
+    readonly property bool verIdioma: root.tecladoNombres.length >= 2 && root.opc("barra.idioma", true)
+    function cortoIdioma(cod) {
+        var t = { "us": "EN", "latam": "ES-LA", "es": "ES", "gb": "EN-GB", "br": "PT-BR", "pt": "PT" }
+        if (t[cod]) return t[cod]
+        var base = String(cod).split("(")[0]
+        return t[base] || base.slice(0, 5).toUpperCase()
+    }
+    readonly property string idiomaCorto: {
+        if (root.tecladoIdx < 0) return ""
+        if (root.tecladoCodigos.length === root.tecladoNombres.length) return root.cortoIdioma(root.tecladoCodigos[root.tecladoIdx])
+        return (root.tecladoNombres[root.tecladoIdx] || "").slice(0, 2).toUpperCase()
+    }
+    function nombreIdioma(i) {
+        var es = { "English (US)": "Inglés (EE. UU.)", "Spanish (Latin American)": "Español (Latinoamérica)", "Spanish": "Español (España)" }
+        var n = root.tecladoNombres[i] || ""
+        return es[n] || n
+    }
+    function eventoTeclado(data) {
+        try {
+            var e = JSON.parse(data)
+            if (e.KeyboardLayoutsChanged) {
+                root.tecladoNombres = e.KeyboardLayoutsChanged.keyboard_layouts.names
+                root.tecladoIdx = e.KeyboardLayoutsChanged.keyboard_layouts.current_idx
+            } else if (e.KeyboardLayoutSwitched) {
+                var antes = root.tecladoIdx
+                root.tecladoIdx = e.KeyboardLayoutSwitched.idx
+                if (antes >= 0 && antes !== root.tecladoIdx && root.tecladoNombres.length >= 2)
+                    root.ejecutar(["qs", "-c", "osd", "ipc", "call", "osd", "pastilla", "F030C",
+                        root.nombreIdioma(root.tecladoIdx) + " · " + root.idiomaCorto, "-1"])
+            }
+        } catch (err) {}
+    }
+    function siguienteIdioma() { root.ejecutar(["niri", "msg", "action", "switch-layout", "next"]) }
 
     Timer {
         id: reinicioEventos
@@ -1612,6 +1656,33 @@ Scope {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.alternarCafeina()
+                                    }
+                                }
+
+                                // Idioma del teclado (solo con 2 o más): clic = siguiente; derecho = Ajustes → Teclado
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: root.verIdioma
+                                    width: Math.max(30, txtIdioma.implicitWidth + 16)
+                                    height: 30
+                                    radius: 15
+                                    color: root.alfa(tema.primary, maIdioma.containsMouse ? 0.3 : 0.12)
+                                    Text {
+                                        id: txtIdioma
+                                        anchors.centerIn: parent
+                                        text: root.idiomaCorto
+                                        font.family: root.fuente
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: tema.primary
+                                    }
+                                    MouseArea {
+                                        id: maIdioma
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: m => m.button === Qt.RightButton ? root.abrirAjustes("niri.kb.idiomas") : root.siguienteIdioma()
                                     }
                                 }
 

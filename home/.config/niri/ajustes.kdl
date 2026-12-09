@@ -2,6 +2,9 @@
 
 input {
     keyboard {
+        xkb {
+            layout "us,latam"
+        }
         repeat-delay 520
         repeat-rate 25
     }

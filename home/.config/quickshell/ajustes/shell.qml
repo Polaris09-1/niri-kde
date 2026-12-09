@@ -229,8 +229,19 @@ ShellRoot {
         var t = ["// Lo genera la app de Ajustes (ajustes-niri.sh lo valida antes de usarlo). No lo edites a mano: cambia desde Ajustes.", ""]
         t.push("input {", "    keyboard {")
         var xkb = []
-        if (v("niri.kb.layout") !== "") xkb.push("            layout " + root.kdlTexto(v("niri.kb.layout")))
-        if (v("niri.kb.options") !== "") xkb.push("            options " + root.kdlTexto(v("niri.kb.options")))
+        // Idiomas: ["us", "latam", "us(intl)"] → layout "us,latam,us" + variant ",,intl" (vacío = los del sistema)
+        var idi = v("niri.kb.idiomas") || []
+        if (idi.length) {
+            xkb.push("            layout " + root.kdlTexto(idi.map(x => x.split("(")[0]).join(",")))
+            var variantes = idi.map(x => { var m = x.match(/\(([^)]+)\)/); return m ? m[1] : "" })
+            if (variantes.some(x => x !== "")) xkb.push("            variant " + root.kdlTexto(variantes.join(",")))
+        }
+        // Tecla AltGr (tercer nivel): Alt derecho ya lo es en latam/es; las demás se añaden a las opciones
+        var opciones = []
+        var lv3 = ({ caps: "lv3:caps_switch", menu: "lv3:menu_switch", rctrl: "lv3:switch" })[v("niri.kb.altgr")]
+        if (lv3) opciones.push(lv3)
+        if (v("niri.kb.options") !== "") opciones.push(v("niri.kb.options"))
+        if (opciones.length) xkb.push("            options " + root.kdlTexto(opciones.join(",")))
         if (xkb.length) t.push("        xkb {", ...xkb, "        }")
         t.push("        repeat-delay " + v("niri.kb.delay"), "        repeat-rate " + v("niri.kb.rate"))
         if (v("niri.kb.numlock")) t.push("        numlock")

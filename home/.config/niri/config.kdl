@@ -626,6 +626,12 @@ binds {
     // since it will switch twice upon pressing the hotkey (once by xkb, once by niri).
     // Mod+Space       { switch-layout "next"; }
     // Mod+Shift+Space { switch-layout "prev"; }
+    // Idiomas del teclado (2026-12-08): los elige Ajustes → Teclado → Idiomas del teclado (ajustes.kdl)
+    Mod+Shift+Space hotkey-overlay-title="Siguiente idioma del teclado" { switch-layout "next"; }
+    // ñ y Ñ sin AltGr (el Attack Shark X66 no la tiene). wtype escribe el carácter con su propio teclado
+    // virtual; "-m logo"/"-m shift" sueltan Super y Mayús para que la app no reciba Super+ñ.
+    Mod+Semicolon hotkey-overlay-title="Escribir ñ" { spawn "wtype" "-m" "logo" "ñ"; }
+    Mod+Shift+Semicolon hotkey-overlay-title="Escribir Ñ" { spawn "wtype" "-m" "logo" "-m" "shift" "Ñ"; }
 
     Print { screenshot; }
     Ctrl+Print { screenshot-screen; }

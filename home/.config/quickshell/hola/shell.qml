@@ -441,6 +441,16 @@ Scope {
     }
 
     Grabadora { id: grabadora }
+    // Batería de los dispositivos (píldora «Dispositivos», junto al idioma)
+    Dispositivos {
+        id: dispositivos
+        umbralBajo: root.opc("barra.dispBajo", 15)
+        umbralCritico: root.opc("barra.dispCritico", 5)
+        onCritico: (nombre, pct) => avisosSistema.avisar("Dispositivos", "battery-caution", "bluetooth",
+            nombre + ": batería al " + pct + " %", "Cárgalo pronto o se apagará.", true)
+    }
+    readonly property bool verDispositivos: root.opc("barra.dispositivos", true) && dispositivos.todos.length > 0
+
     AvisosSistema {
         id: avisosSistema
         bateria: root.bateria
@@ -985,6 +995,14 @@ Scope {
         function grabacion(): string { return JSON.stringify({ grabando: grabadora.grabando, procesando: grabadora.procesando, segundos: grabadora.segundos, ruta: grabadora.ruta, error: grabadora.error }) }
         function capturar(tipo: string, retraso: int): void { root.capturar(tipo, retraso) }
         function grabarCon(modo: string, audio: string): void { root.grabar(modo, audio) }
+        // Píldora «Dispositivos»: estado y prueba con datos inventados («Teclado:52:0;Mouse:12:0», carga 1 = cargando; «nada» = la real)
+        function dispositivos(): string { return JSON.stringify({ encima: dispositivos.encima, todos: dispositivos.todos, avisados: dispositivos.avisados, visible: root.verDispositivos }) }
+        function dispPrueba(datos: string): void {
+            dispositivos.prueba = datos === "nada" ? null : datos.split(";").map((t, i) => {
+                var p = t.split(":")
+                return { id: "prueba" + i, nombre: p[0], pct: +p[1], cargando: p[2] === "1", icono: [0xF030C, 0xF037D, 0xF02CB][i % 3] }
+            })
+        }
         // Prueba del aviso de emparejar con datos inventados: btPrueba mostrar|confirmar|autorizar|pin|nada
         // (id 0 no existe en el agente: responder no toca nada real)
         function btPrueba(tipo: string): void {
@@ -1666,6 +1684,113 @@ Scope {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.alternarCafeina()
+                                    }
+                                }
+
+                                // Dispositivos con batería: icono + % de cada uno (al pasar, el nombre); clic = página Bluetooth,
+                                // derecho = Ajustes. Los que van bajos salen en su propia burbuja (color de aviso; crítico: parpadeo suave).
+                                Repeater {
+                                    model: root.verDispositivos ? dispositivos.bajos : []
+                                    delegate: Rectangle {
+                                        id: burbuja
+                                        required property var modelData
+                                        readonly property bool critico: burbuja.modelData.nivel === "critico"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: filaBurbuja.implicitWidth + 18
+                                        height: 30
+                                        radius: 15
+                                        // Rellena: con fondos rojizos, error y primary casi coinciden; relleno se distingue igual
+                                        color: maBurbuja.containsMouse ? Qt.lighter(tema.error, 1.08) : tema.error
+                                        SequentialAnimation on opacity {
+                                            running: burbuja.critico && !root.sinAnimaciones
+                                            loops: Animation.Infinite
+                                            alwaysRunToEnd: true
+                                            NumberAnimation { to: 0.45; duration: 900; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+                                        }
+                                        Row {
+                                            id: filaBurbuja
+                                            anchors.centerIn: parent
+                                            spacing: 5
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: root.ic(burbuja.modelData.icono)
+                                                font.family: root.fuente
+                                                font.pixelSize: 14
+                                                color: tema.errorText
+                                            }
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: (maBurbuja.containsMouse ? burbuja.modelData.nombre + " · " : "") + burbuja.modelData.pct + "%"
+                                                font.family: root.fuente
+                                                font.pixelSize: 11
+                                                font.bold: true
+                                                color: tema.errorText
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: maBurbuja
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: m => m.button === Qt.RightButton ? root.abrirAjustes("barra.dispositivos") : root.abrirPagina("bluetooth")
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: root.verDispositivos && dispositivos.normales.length > 0
+                                    width: filaDisp.implicitWidth + 18
+                                    height: 30
+                                    radius: 15
+                                    color: root.alfa(tema.primary, 0.08)
+                                    Row {
+                                        id: filaDisp
+                                        anchors.centerIn: parent
+                                        spacing: 10
+                                        Repeater {
+                                            model: root.verDispositivos ? dispositivos.normales : []
+                                            delegate: Item {
+                                                id: disp
+                                                required property var modelData
+                                                width: filaUno.implicitWidth
+                                                height: 30
+                                                Row {
+                                                    id: filaUno
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    spacing: 4
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: root.ic(disp.modelData.icono)
+                                                        font.family: root.fuente
+                                                        font.pixelSize: 14
+                                                        color: tema.primary
+                                                    }
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: (maDisp.containsMouse ? disp.modelData.nombre + " · " : "") + disp.modelData.pct + "%"
+                                                            + (disp.modelData.cargando ? " ⚡" : "")
+                                                        font.family: root.fuente
+                                                        font.pixelSize: 11
+                                                        color: tema.surfaceText
+                                                    }
+                                                }
+                                                // Icono y texto, con 5 px de más a cada lado (el hueco entre dispositivos)
+                                                MouseArea {
+                                                    id: maDisp
+                                                    onContainsMouseChanged: if (maDisp.containsMouse) dispositivos.encima = disp.modelData.nombre
+                                                        else if (dispositivos.encima === disp.modelData.nombre) dispositivos.encima = ""
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: -5
+                                                    anchors.rightMargin: -5
+                                                    hoverEnabled: true
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: m => m.button === Qt.RightButton ? root.abrirAjustes("barra.dispositivos") : root.abrirPagina("bluetooth")
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 

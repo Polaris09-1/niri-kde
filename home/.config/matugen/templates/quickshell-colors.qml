@@ -6,4 +6,6 @@ QtObject {
     property color primary: "{{colors.primary.default.hex}}"
     property color primaryText: "{{colors.on_primary.default.hex}}"
     property color secondary: "{{colors.secondary.default.hex}}"
+    property color error: "{{colors.error.default.hex}}"
+    property color errorText: "{{colors.on_error.default.hex}}"
 }

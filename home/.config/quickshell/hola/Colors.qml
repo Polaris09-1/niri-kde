@@ -6,4 +6,6 @@ QtObject {
     property color primary: "#ffb3af"
     property color primaryText: "#630e13"
     property color secondary: "#f9b5b2"
+    property color error: "#ffb4ab"
+    property color errorText: "#690005"
 }

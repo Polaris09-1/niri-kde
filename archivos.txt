@@ -34,6 +34,7 @@
 .local/bin/teclado-idiomas.py
 .local/bin/rueda-evento
 .local/bin/bt-agente.py
+.local/bin/osd-reiniciar.sh
 .local/bin/ajustes-niri.sh
 .local/bin/ajustes-respaldo.sh
 .local/bin/ajustes-pantalla.sh

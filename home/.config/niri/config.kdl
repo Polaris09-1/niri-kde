@@ -718,7 +718,8 @@ layer-rule {
 
 spawn-at-startup "quickshell" "-c" "escritorio"
 // OSD de volumen, micro, brillo y Bloq Mayús (2026-11-01)
-spawn-at-startup "quickshell" "-c" "osd"
+// -n (--no-duplicate): si ya hay un OSD con esta config, el nuevo se cierra solo (2026-12-08). Recargar: osd-reiniciar.sh
+spawn-at-startup "quickshell" "-n" "-c" "osd"
 // Pantalla de bloqueo + bloqueo automático por inactividad (2026-11-01)
 spawn-at-startup "quickshell" "-c" "bloqueo"
 // Agente polkit propio: diálogo para la contraseña de administrador (2026-11-01)

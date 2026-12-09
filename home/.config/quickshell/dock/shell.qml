@@ -355,6 +355,12 @@ Scope {
             for (var i = 0; i < l.length; i++) if (l[i].mostrar) return "si"
             return "no"
         }
+        // Para el OSD (2026-12-08): px que ocupa el dock desde el borde de abajo en ese monitor (0 = escondido).
+        // Solo depende del tamaño de los iconos (fondo: 8 de margen + base + 14), no del ancho ni de las apps.
+        function altoEn(salida: string): int {
+            var m = root.monitorDe(salida)
+            return m && m.mostrar ? 8 + root.base + 14 : 0
+        }
         function estaVisibleEn(salida: string): string {
             var m = root.monitorDe(salida)
             return m && m.mostrar ? "si" : "no"

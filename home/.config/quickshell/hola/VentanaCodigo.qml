@@ -19,7 +19,9 @@ PanelWindow {
     readonly property var q: v.ag ? v.ag.solicitud : null
     readonly property bool abierta: v.q !== null
 
-    screen: Principal.pantalla
+    // En el monitor enfocado (2026-12-08); centrada sola: sin anclas, layer-shell la pone en el centro
+    property string salida: ""
+    screen: Principal.porNombre(v.salida) || Principal.pantalla
     visible: Principal.lista && v.abierta
     color: "transparent"
     implicitWidth: 460
@@ -39,7 +41,10 @@ PanelWindow {
         campo.text = ""
     }
 
-    onQChanged: if (v.q && v.q.tipo === "pin") campo.forceActiveFocus()
+    onQChanged: {
+        if (v.q) Principal.pedirEnfocada(n => v.salida = n)
+        if (v.q && v.q.tipo === "pin") campo.forceActiveFocus()
+    }
 
     Rectangle {
         id: tarjeta

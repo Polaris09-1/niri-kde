@@ -23,7 +23,7 @@ ShellRoot {
     property real pasoVolumen: 0.02       // igual que antes en niri (2 %)
     property int pasoBrillo: 10           // % por pulsación (igual que antes en niri)
     property int abajoNormal: 24          // px desde el borde inferior
-    property int abajoConDock: 72         // si el dock está a la vista (su ola llega a ~67 px)
+    property int separacionDock: 12       // px entre el dock (si está a la vista) y la pastilla
     property int ancho: 220               // ancho con barra (volumen y brillo)
     property int alto: 36
     property real opacidadFondo: 0.70     // el blur de niri hace el resto
@@ -71,6 +71,7 @@ ShellRoot {
     // Antes de aparecer pregunta al dock si está a la vista (tarda ~40 ms), para no tener
     // que saltar después. Si el dock no corre, la respuesta falla y se queda abajo.
     property bool dockVisible: false
+    property int altoDock: 0              // px que ocupa el dock en ese monitor (lo dice el dock: altoEn)
     property bool esperandoDock: false
     property string salida: ""            // monitor donde sale: el enfocado
     function mostrar(t) {
@@ -81,7 +82,7 @@ ShellRoot {
         Principal.pedirEnfocada(n => {
             root.salida = n
             if (pDock.running) return
-            pDock.command = ["qs", "-c", "dock", "ipc", "call", "dock", "estaVisibleEn", n]
+            pDock.command = ["qs", "-c", "dock", "ipc", "call", "dock", "altoEn", n]
             pDock.running = true
         })
     }
@@ -93,9 +94,11 @@ ShellRoot {
     }
     Process {
         id: pDock
-        stdout: StdioCollector { id: respuestaDock; onStreamFinished: root.dockVisible = this.text.trim() === "si" }
+        stdout: StdioCollector { id: respuestaDock }
         onExited: (codigo) => {
-            root.dockVisible = codigo === 0 && respuestaDock.text.trim() === "si"
+            var a = parseInt(respuestaDock.text.trim())
+            root.altoDock = codigo === 0 && a > 0 ? a : 0      // sin dock o sin respuesta: a la altura de siempre
+            root.dockVisible = root.altoDock > 0
             root.aparecer()
         }
     }
@@ -236,9 +239,13 @@ ShellRoot {
     PanelWindow {
         screen: Principal.porNombre(root.salida) || Principal.pantalla
         id: ventana
+        // Todo el ancho del monitor (2026-12-08): la pastilla queda siempre centrada aunque sea más ancha que
+        // antes (con 300 px fijos, la de la rueda o la del idioma se recortaba y se veía corrida a un lado).
+        // Transparente y sin máscara de entrada: no tapa clics. Funciona igual con cualquier escala o monitor.
         anchors.bottom: true
-        implicitWidth: 300
-        implicitHeight: root.abajoConDock + root.alto + 16
+        anchors.left: true
+        anchors.right: true
+        implicitHeight: 160
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         exclusiveZone: 0
@@ -258,12 +265,12 @@ ShellRoot {
         Behavior on p { NumberAnimation { duration: root.activo ? 150 : 120; easing.type: Easing.OutCubic } }
 
         // Altura sobre el borde: 24 px, o lo justo para no tapar el dock
-        property real abajo: root.dockVisible ? root.abajoConDock : root.abajoNormal
+        property real abajo: root.dockVisible ? Math.max(root.abajoNormal, root.altoDock + root.separacionDock) : root.abajoNormal
         Behavior on abajo { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
         Item {
             id: pastilla
-            width: root.conBarra ? root.ancho : Math.max(170, fila.implicitWidth + 32)
+            width: root.conBarra ? root.ancho : Math.min(ventana.width - 80, Math.max(170, fila.implicitWidth + 32))
             height: root.alto
             anchors.horizontalCenter: parent.horizontalCenter
             y: ventana.height - ventana.abajo - height + (1 - ventana.p) * 12
@@ -319,8 +326,9 @@ ShellRoot {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: root.conBarra ? 34 : undefined
+                    width: root.conBarra ? 34 : Math.min(implicitWidth, ventana.width - 80 - 32 - 28)
                     horizontalAlignment: root.conBarra ? Text.AlignRight : Text.AlignLeft
+                    elide: Text.ElideRight
                     text: root.texto
                     font.family: root.fuente
                     font.pixelSize: 11

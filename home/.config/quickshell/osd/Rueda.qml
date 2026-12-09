@@ -158,8 +158,13 @@ Scope {
         }
     }
     function visibles(l) { return l.filter(x => r.ocultos.indexOf(x.id) < 0) }
+    // Sale en el monitor enfocado (2026-12-08; antes siempre en el principal)
+    property string salida: ""
     function abrirCirculo() {
-        if (!pFoco.running) pFoco.running = true
+        Principal.pedirEnfocada(n => {
+            r.salida = n
+            if (!pFoco.running) pFoco.running = true
+        })
     }
     function mostrarRaiz() {
         var app = C.appDe(r.appId)
@@ -210,7 +215,7 @@ Scope {
     // ===== Vista del círculo =====
     PanelWindow {
         id: capa
-        screen: Principal.pantalla
+        screen: Principal.porNombre(r.salida) || Principal.pantalla
         visible: Principal.lista && (r.abierto || fundido.running)
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore

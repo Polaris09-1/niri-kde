@@ -3,5 +3,6 @@
   "niri.tp.speed": 0.4,
   "niri.tp.scroll": 1.5,
   "niri.kb.numlock": false,
-  "teclado.luz.velocidad": 0
+  "teclado.luz.velocidad": 0,
+  "calendario.primerDia": "domingo"
 }

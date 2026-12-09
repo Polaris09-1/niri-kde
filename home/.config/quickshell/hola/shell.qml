@@ -60,6 +60,8 @@ Scope {
     property int brillo: 0
     property string wifiNombre: ""
     property int wifiSenal: -1
+    property bool wifiRadio: true       // nmcli radio wifi
+    property bool compartiendo: false   // punto de acceso (ap0) encendido
     property var cpuPrevio: [0, 0]
 
     // Paneles: "" | "estado" | "calendario" | "avisos"
@@ -98,6 +100,8 @@ Scope {
     }
 
     Colors { id: tema }
+    // Para delegados con su propia propiedad "tema" (ahí "tema: tema" se enlazaría consigo misma)
+    readonly property var colores: tema
 
     SystemClock {
         id: reloj
@@ -127,6 +131,7 @@ Scope {
     }
 
     function iconoWifi() {
+        if (!root.wifiRadio) return ic(0xF092E)
         if (root.wifiSenal < 0) return ic(0xF092D)
         if (root.wifiSenal < 25) return ic(0xF091F)
         if (root.wifiSenal < 50) return ic(0xF0922)
@@ -290,6 +295,97 @@ Scope {
     }
     function alternarCafeina() {
         Quickshell.execDetached(["qs", "-c", "bloqueo", "ipc", "call", "bloqueo", "cafeina", "alternar"])
+    }
+
+    // ===== Panel rápido: mosaicos =====
+    // "Sin animaciones" (Ajustes → Apariencia) también apaga las transiciones de lo nuevo
+    readonly property bool sinAnimaciones: root.opc("niri.ap.anim", "normal") === "no"
+    readonly property var mosaicosTodos: ["wifi", "bluetooth", "nocturna", "limite", "cafeina"]
+    readonly property var mosaicosVisibles: root.mosaicosTodos.filter(id =>
+        root.opc("panel." + id, true) && (id !== "limite" || limite.soportado))
+    property string mosaicoAbierto: ""
+    // Abre Ajustes en una sección ("red") o en una opción concreta ("red.wifi"); cierra el panel
+    function abrirAjustes(destino) {
+        root.panel = ""
+        root.ejecutar([Quickshell.env("HOME") + "/.local/bin/ajustes-abrir.sh", destino || ""])
+    }
+    function alternarMosaico(id) {
+        if (id === "wifi") root.alternarWifi()
+        else if (id === "bluetooth") { if (root.btAdaptador) root.btAdaptador.enabled = !root.btAdaptador.enabled }
+        else if (id === "nocturna") luz.alternar()
+        else if (id === "limite") limite.poner(!limite.activo)
+        else if (id === "cafeina") root.alternarCafeina()
+    }
+    function alternarWifi() {
+        var encender = !root.wifiRadio
+        root.wifiRadio = encender          // al instante; el sondeo lo confirma
+        if (!encender) { root.wifiNombre = ""; root.wifiSenal = -1 }
+        root.ejecutar(["nmcli", "radio", "wifi", encender ? "on" : "off"])
+        resondearWifi.restart()
+    }
+    Timer { id: resondearWifi; interval: 2500; onTriggered: pWifi.running = true }
+    // Lo que muestra cada mosaico (las propiedades que lee se vigilan solas)
+    function datosMosaico(id) {
+        if (id === "wifi") return {
+            icono: root.iconoWifi(),
+            titulo: root.wifiNombre !== "" ? root.wifiNombre : "Wi-Fi",
+            detalle: !root.wifiRadio ? "Apagado" : root.wifiSenal >= 0 ? "Señal " + root.wifiSenal + "%" : "Sin conexión",
+            insignia: root.compartiendo ? "Compartiendo" : "",
+            activo: root.wifiRadio,
+            explicacion: !root.wifiRadio ? "El Wi-Fi está apagado. Toca el círculo para encenderlo."
+                : (root.wifiSenal >= 0 ? "Conectado a «" + root.wifiNombre + "» con " + root.wifiSenal + " % de señal." : "Encendido, sin conectar a ninguna red.")
+                  + (root.compartiendo ? " Estás compartiendo internet con el punto de acceso." : ""),
+            pagina: "wifi", textoPagina: "Ver redes", ajustes: "red.wifi", nombreAjustes: "Wi-Fi"
+        }
+        if (id === "bluetooth") {
+            var bt = root.btAdaptador !== null && root.btAdaptador.enabled
+            return {
+                icono: root.ic(root.btConectado ? 0xF00B1 : bt ? 0xF00AF : 0xF00B2),
+                titulo: "Bluetooth",
+                detalle: root.textoBluetooth(),
+                activo: bt,
+                alternable: root.btAdaptador !== null,
+                explicacion: !root.btAdaptador ? "No hay adaptador Bluetooth."
+                    : !bt ? "Apagado. Toca el círculo para encenderlo."
+                    : root.btConectado ? "Conectado a " + root.btConectado.name + "." : "Encendido, sin dispositivos conectados.",
+                pagina: "bluetooth", textoPagina: "Dispositivos", ajustes: "bt.dispositivos", nombreAjustes: "Bluetooth"
+            }
+        }
+        if (id === "nocturna") return {
+            icono: root.ic(0xF0594),
+            titulo: "Luz nocturna",
+            detalle: !luz.activa ? "Apagada"
+                : luz.modo === "siempre" ? "Siempre · " + luz.temperatura + " K"
+                : luz.calida ? "Activa · " + luz.tempActual + " K"
+                : luz.atardecer !== "" ? "Desde las " + luz.atardecer : "Al atardecer",
+            activo: luz.activa,
+            explicacion: "Colores más cálidos de noche para cansar menos la vista.",
+            pagina: "nocturna", textoPagina: "Horario y calidez", ajustes: "pantalla.luz", nombreAjustes: "luz nocturna"
+        }
+        if (id === "limite") return {
+            icono: root.ic(0xF008A),
+            titulo: "Límite " + limite.fin + " %",
+            detalle: limite.activo ? "Cuida la batería" : "Carga al 100 %",
+            activo: limite.activo,
+            ocupado: limite.ocupado,
+            explicacion: limite.activo ? "La batería deja de cargar al " + limite.fin + " % para durar más años."
+                : "La batería carga hasta el 100 %. Enciéndelo si sueles tener el cargador conectado.",
+            pagina: "energia", textoPagina: "Batería", ajustes: "energia.limite", nombreAjustes: "batería"
+        }
+        // cafeina
+        return {
+            icono: root.ic(0xF0176),
+            titulo: "Mantener despierto",
+            detalle: root.cafeina ? "No se bloquea ni se suspende"
+                : rep.sonando ? "Reproduciendo: " + rep.titulo
+                : root.mediosActivos.length ? "Reproduciendo: " + root.mediosActivos.join(", ")
+                : root.opc("energia.bloquearMin", 10) === 0 ? "No se bloquea solo"
+                : "Bloqueo tras " + root.opc("energia.bloquearMin", 10) + " min",
+            activo: root.cafeina,
+            explicacion: root.cafeina ? "La pantalla no se bloquea ni se suspende sola hasta que lo apagues."
+                : "Mientras suena algo tampoco se bloquea. Enciéndelo para leer o presentar sin tocar nada.",
+            pagina: "", ajustes: "energia.cafeina", nombreAjustes: "bloqueo"
+        }
     }
     function textoPerfil() {
         return PowerProfiles.profile === PowerProfile.PowerSaver ? "ahorro"
@@ -502,13 +598,14 @@ Scope {
     readonly property bool cursorEnGracia: root.enGracia && root.cursorEnZona
     onCursorEnZonaChanged: if (!root.cursorEnZona) root.enGracia = false
     onPaginaChanged: {
+        if (root.pagina !== "inicio") root.mosaicoAbierto = ""
         if (root.panel !== "estado") return
         // altoFinal tiene Behavior: aquí todavía vale el alto de la página anterior
         root.zonaGracia = Qt.rect(panelEstado.xFinal, panelEstado.arriba, panelEstado.anchoFinal,
             Math.max(panelEstado.altoFinal, 36 + colEstado.implicitHeight))
         root.enGracia = true
     }
-    onPanelChanged: { if (root.panel === "") { root.porClic = false; root.enGracia = false } root.tPanel = Date.now() }
+    onPanelChanged: { if (root.panel !== "estado") root.mosaicoAbierto = ""; if (root.panel === "") { root.porClic = false; root.enGracia = false } root.tPanel = Date.now() }
 
     // Suelta el foco de un campo de texto (vuelve a la capa: Esc sigue funcionando) para que el
     // panel deje de retenerse en cuanto terminas de escribir
@@ -869,6 +966,13 @@ Scope {
         }
         // qs -c hola ipc call hola pagina wifi|bluetooth|audio|sistema|energia|inicio
         function pagina(nombre: string): string { root.abrirPagina(nombre); return root.pagina }
+        // Panel rápido: estado de los mosaicos visibles; desplegar uno ("" = plegar)
+        function mosaicos(): string {
+            return JSON.stringify({ visibles: root.mosaicosVisibles, abierto: root.mosaicoAbierto,
+                datos: root.mosaicosVisibles.map(id => { var d = root.datosMosaico(id); return { id: id, titulo: d.titulo, detalle: d.detalle, insignia: d.insignia || "", activo: d.activo } }) })
+        }
+        function mosaico(id: string): string { root.mosaicoAbierto = id; return root.mosaicoAbierto }
+        function alternarMosaico(id: string): void { root.alternarMosaico(id) }
         // Desde el dock: en el monitor del dock que recibió el clic
         function paginaEn(nombre: string, salida: string): string { root.abrirPagina(nombre, root.barraDe(salida)); return root.pagina }
         // Grabar pantalla: inicia (pantalla completa, último audio elegido) o detiene
@@ -1022,22 +1126,29 @@ Scope {
     }
 
     // ===== Wifi cada 10 s =====
+    // Solo la red de la tarjeta (wlp3s0…): la del punto de acceso (ap0, modo AP) no cuenta como "conectado"
+    // y se indica aparte (compartiendo). Formato: DEVICE:MODE:SIGNAL:SSID (el SSID al final: puede llevar ":")
     Process {
         id: pWifi
-        command: ["sh", "-c", "nmcli -t -f ACTIVE,SSID,SIGNAL dev wifi list --rescan no | grep '^yes'"]
+        command: ["sh", "-c", "echo \"radio:$(nmcli -t radio wifi)\"; nmcli -t -f DEVICE,STATE dev | grep '^ap0:connected' >/dev/null && echo compartiendo; nmcli -t -f ACTIVE,DEVICE,MODE,SIGNAL,SSID dev wifi list --rescan no | grep '^yes:'"]
         // nmcli traduce incluso con -t ("sí" en vez de "yes" con el sistema en español): siempre sin traducir
         environment: ({ LC_ALL: "C.UTF-8" })
         stdout: StdioCollector {
             onStreamFinished: {
-                var s = text.trim()
-                if (s === "") {
-                    root.wifiNombre = ""
-                    root.wifiSenal = -1
-                    return
-                }
-                var p = s.split("\n")[0].split(":")
-                root.wifiSenal = parseInt(p[p.length - 1])
-                root.wifiNombre = p.slice(1, p.length - 1).join(":")
+                var nombre = "", senal = -1, radio = true, comp = false
+                text.trim().split("\n").forEach(l => {
+                    if (l.startsWith("radio:")) { radio = l.slice(6) !== "disabled"; return }
+                    if (l === "compartiendo") { comp = true; return }
+                    var p = l.split(":")
+                    if (p.length < 5 || senal >= 0) return
+                    if (p[1] === "ap0" || p[2] === "AP") return
+                    senal = parseInt(p[3])
+                    nombre = p.slice(4).join(":").replace(/\\/g, "")
+                })
+                root.wifiRadio = radio
+                root.compartiendo = comp
+                root.wifiNombre = nombre
+                root.wifiSenal = isNaN(senal) ? -1 : senal
             }
         }
     }
@@ -1676,7 +1787,7 @@ Scope {
                     x: 18 + (activa ? 0 : -40)
                     y: 18
                     width: parent.width - 36
-                    spacing: 14
+                    spacing: 10
                     opacity: activa ? 1 : 0
                     visible: opacity > 0.01
                     Behavior on x {
@@ -1810,6 +1921,7 @@ Scope {
                             tema: tema
                             icono: root.ic(0xF00E0)
                             onClic: root.soltarBrillo(root.brillo >= 100 ? 0.25 : Math.min(1, (Math.floor(root.brillo / 25) + 1) * 0.25))
+                            onClicDerecho: root.abrirAjustes("pantalla")
                         }
                         // Brillo: en vivo con throttle de 50 ms; al soltar, valor exacto
                         Deslizador {
@@ -1831,12 +1943,20 @@ Scope {
                             font.pixelSize: 12
                             color: tema.surfaceText
                         }
-                        // Hueco del ancho del botón › para alinear con el volumen
-                        Item { width: btnAudio.width; height: 1 }
+                        // › abre Ajustes → Pantalla (brillo, monitores)
+                        Boton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            tema: tema
+                            icono: root.ic(0xF0142)
+                            onClic: root.abrirAjustes("pantalla")
+                            onClicDerecho: root.abrirAjustes("pantalla")
+                        }
                     }
 
                     // Modos de energía (power-profiles-daemon): Ahorro · Equilibrado · Rendimiento
+                    // Clic derecho: Ajustes → Energía y bloqueo
                     Row {
+                        visible: root.opc("panel.perfiles", true)
                         width: parent.width
                         spacing: 6
                         Repeater {
@@ -1851,8 +1971,8 @@ Scope {
                                 readonly property bool elegido: root.textoPerfil() === perfil.modelData.id
                                 readonly property bool disponible: perfil.modelData.id !== "rendimiento" || PowerProfiles.hasPerformanceProfile
                                 width: (colEstado.width - 12) / 3
-                                height: 34
-                                radius: 17
+                                height: 30
+                                radius: 15
                                 color: perfil.elegido ? tema.primary : root.alfa(tema.primary, maPerfil.containsMouse ? 0.18 : 0.08)
                                 opacity: perfil.disponible ? 1 : 0.4
                                 scale: maPerfil.pressed ? 0.95 : 1
@@ -1885,322 +2005,153 @@ Scope {
                                     id: maPerfil
                                     anchors.fill: parent
                                     hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     cursorShape: perfil.disponible ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onClicked: root.ponerPerfil(perfil.modelData.id)
+                                    onClicked: mouse => mouse.button === Qt.RightButton ? root.abrirAjustes("energia.perfil") : root.ponerPerfil(perfil.modelData.id)
                                 }
                             }
                         }
                     }
 
-                    // Luz nocturna y límite de carga: el círculo enciende/apaga; el resto abre su página
-                    Row {
+                    // Mosaicos (se eligen en Ajustes → Barra → Panel rápido). Círculo = encender/apagar;
+                    // texto o › = desplegar aquí abajo; clic derecho = su sección de Ajustes.
+                    Flow {
+                        id: rejillaMosaicos
                         width: parent.width
-                        spacing: 10
+                        spacing: 8
+                        visible: root.mosaicosVisibles.length > 0
                         Repeater {
-                            model: ["nocturna", "bateria"]
-                            delegate: Rectangle {
-                                id: rapida
+                            model: root.mosaicosVisibles
+                            delegate: Mosaico {
+                                id: mos
                                 required property var modelData
-                                readonly property bool esLuz: rapida.modelData === "nocturna"
-                                readonly property bool activo: rapida.esLuz ? luz.activa : limite.activo
-                                readonly property string titulo: rapida.esLuz ? "Luz nocturna" : "Límite " + limite.fin + " %"
-                                readonly property string detalle: rapida.esLuz
-                                    ? (!luz.activa ? "Apagada"
-                                        : luz.modo === "siempre" ? "Siempre · " + luz.temperatura + " K"
-                                        : luz.calida ? "Activa · " + luz.tempActual + " K"
-                                        : luz.atardecer !== "" ? "Desde las " + luz.atardecer : "Al atardecer")
-                                    : (limite.activo ? "Cuida la batería" : "Carga al 100 %")
-                                visible: rapida.esLuz || limite.soportado
-                                width: (colEstado.width - 10) / 2
-                                height: 56
-                                radius: 16
-                                color: rapida.activo ? root.alfa(tema.primary, maRapida.containsMouse ? 0.3 : 0.2)
-                                    : root.alfa(tema.primary, maRapida.containsMouse ? 0.16 : 0.07)
-                                Behavior on color {
-                                    ColorAnimation { duration: 150 }
-                                }
-                                MouseArea {
-                                    id: maRapida
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.pagina = rapida.esLuz ? "nocturna" : "energia"
-                                }
-                                // Círculo: interruptor rápido
-                                Rectangle {
-                                    id: circulo
-                                    x: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 34
-                                    height: 34
-                                    radius: 17
-                                    color: rapida.activo ? tema.primary : root.alfa(tema.primary, maCirculo.containsMouse ? 0.25 : 0.12)
-                                    scale: maCirculo.pressed ? 0.9 : 1
-                                    opacity: !rapida.esLuz && limite.ocupado ? 0.6 : 1
-                                    Behavior on color {
-                                        ColorAnimation { duration: 150 }
-                                    }
-                                    Behavior on scale {
-                                        NumberAnimation { duration: 120; easing.type: Easing.OutBack }
-                                    }
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: root.ic(rapida.esLuz ? 0xF0594 : 0xF008A)
-                                        font.family: root.fuente
-                                        font.pixelSize: 17
-                                        color: rapida.activo ? tema.primaryText : tema.primary
-                                    }
-                                    MouseArea {
-                                        id: maCirculo
-                                        anchors.fill: parent
-                                        anchors.margins: -4
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: rapida.esLuz ? luz.alternar() : limite.poner(!limite.activo)
-                                    }
-                                }
-                                Column {
-                                    anchors.left: circulo.right
-                                    anchors.leftMargin: 9
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    Text {
-                                        width: parent.width
-                                        elide: Text.ElideRight
-                                        text: rapida.titulo
-                                        font.family: root.fuente
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: tema.surfaceText
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        elide: Text.ElideRight
-                                        text: rapida.detalle
-                                        font.family: root.fuente
-                                        font.pixelSize: 10
-                                        color: root.alfa(tema.surfaceText, 0.65)
-                                    }
-                                }
+                                required property int index
+                                readonly property var d: root.datosMosaico(mos.modelData)
+                                // Con un número impar, el último ocupa toda la fila
+                                readonly property bool solo: mos.index === root.mosaicosVisibles.length - 1 && root.mosaicosVisibles.length % 2 === 1
+                                width: mos.solo ? rejillaMosaicos.width : (rejillaMosaicos.width - 8) / 2
+                                tema: root.colores
+                                fuente: root.fuente
+                                sinAnim: root.sinAnimaciones
+                                icono: mos.d.icono
+                                titulo: mos.d.titulo
+                                detalle: mos.d.detalle
+                                insignia: mos.d.insignia || ""
+                                activo: mos.d.activo
+                                ocupado: mos.d.ocupado || false
+                                alternable: mos.d.alternable !== false
+                                abierto: root.mosaicoAbierto === mos.modelData
+                                onAlternar: root.alternarMosaico(mos.modelData)
+                                onDesplegar: root.mosaicoAbierto = (root.mosaicoAbierto === mos.modelData ? "" : mos.modelData)
+                                onAjustes: root.abrirAjustes(mos.d.ajustes)
                             }
                         }
                     }
 
-                    // Mantener despierto (cafeína): toda la tarjeta es el interruptor
+                    // Mosaico desplegado: explicación y botones (su página del panel y "Ajustes de …")
                     Rectangle {
-                        id: tarjetaCafeina
+                        id: despliegue
+                        readonly property var d: root.mosaicoAbierto !== "" ? root.datosMosaico(root.mosaicoAbierto) : null
                         width: parent.width
-                        height: 56
-                        radius: 16
-                        color: root.cafeina ? root.alfa(tema.primary, maCafeina.containsMouse ? 0.3 : 0.2)
-                            : root.alfa(tema.primary, maCafeina.containsMouse ? 0.16 : 0.07)
-                        Behavior on color {
-                            ColorAnimation { duration: 150 }
-                        }
-                        Rectangle {
-                            id: circuloCafeina
-                            x: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 34
-                            height: 34
-                            radius: 17
-                            color: root.cafeina ? tema.primary : root.alfa(tema.primary, maCafeina.containsMouse ? 0.25 : 0.12)
-                            scale: maCafeina.pressed ? 0.9 : 1
-                            Behavior on color {
-                                ColorAnimation { duration: 150 }
-                            }
-                            Behavior on scale {
-                                NumberAnimation { duration: 120; easing.type: Easing.OutBack }
-                            }
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.ic(0xF0176)
-                                font.family: root.fuente
-                                font.pixelSize: 17
-                                color: root.cafeina ? tema.primaryText : tema.primary
-                            }
-                        }
+                        height: despliegue.d ? colDespliegue.implicitHeight + 20 : 0
+                        visible: despliegue.d !== null
+                        radius: 14
+                        color: root.alfa(tema.primary, 0.07)
                         Column {
-                            anchors.left: circuloCafeina.right
-                            anchors.leftMargin: 9
-                            anchors.right: parent.right
-                            anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
+                            id: colDespliegue
+                            x: 12
+                            y: 10
+                            width: parent.width - 24
+                            spacing: 8
                             Text {
                                 width: parent.width
-                                elide: Text.ElideRight
-                                text: "Mantener despierto"
+                                wrapMode: Text.Wrap
+                                text: despliegue.d ? despliegue.d.explicacion : ""
                                 font.family: root.fuente
-                                font.pixelSize: 12
-                                font.bold: true
-                                color: tema.surfaceText
+                                font.pixelSize: 11
+                                color: root.alfa(tema.surfaceText, 0.8)
                             }
-                            Text {
+                            Flow {
                                 width: parent.width
-                                elide: Text.ElideRight
-                                text: root.cafeina ? "No se bloquea ni se suspende solo"
-                                    : rep.sonando ? "Reproduciendo: " + rep.titulo
-                                    : root.mediosActivos.length ? "Reproduciendo: " + root.mediosActivos.join(", ")
-                                    : root.opc("energia.bloquearMin", 10) === 0 ? "No se bloquea solo"
-                                    : "Se bloquea tras " + root.opc("energia.bloquearMin", 10) + " min sin uso"
-                                font.family: root.fuente
-                                font.pixelSize: 10
-                                color: root.alfa(tema.surfaceText, 0.65)
-                            }
-                        }
-                        MouseArea {
-                            id: maCafeina
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.alternarCafeina()
-                        }
-                    }
-
-                    // Wi-Fi y Bluetooth (cada tarjeta abre su página)
-                    Row {
-                        width: parent.width
-                        spacing: 10
-
-                        Repeater {
-                            // Modelo fijo: si dependiera de la señal o del bluetooth, el Repeater
-                            // recrearía las tarjetas en cada sondeo (cada 10 s) y se perdería el clic
-                            model: ["wifi", "bluetooth"]
-                            delegate: Rectangle {
-                                id: tarjeta
-                                required property var modelData
-                                readonly property bool esWifi: tarjeta.modelData === "wifi"
-                                readonly property string pag: tarjeta.modelData
-                                readonly property string titulo: tarjeta.esWifi
-                                    ? (root.wifiNombre !== "" ? root.wifiNombre : "Wi-Fi") : "Bluetooth"
-                                readonly property string detalle: tarjeta.esWifi
-                                    ? (root.wifiSenal >= 0 ? "Señal " + root.wifiSenal + "%" : "Sin conexión")
-                                    : root.textoBluetooth()
-                                readonly property string icono: tarjeta.esWifi ? root.iconoWifi()
-                                    : root.ic(root.btConectado ? 0xF00B1 : root.btAdaptador && root.btAdaptador.enabled ? 0xF00AF : 0xF00B2)
-                                readonly property bool activo: tarjeta.esWifi ? root.wifiSenal >= 0
-                                    : root.btAdaptador !== null && root.btAdaptador.enabled
-                                width: (colEstado.width - 10) / 2
-                                height: 56
-                                radius: 16
-                                color: tarjeta.activo ? root.alfa(tema.primary, maTarjeta.containsMouse ? 0.3 : 0.2)
-                                    : root.alfa(tema.primary, maTarjeta.containsMouse ? 0.16 : 0.07)
-                                scale: maTarjeta.pressed ? 0.96 : 1
-                                Behavior on color {
-                                    ColorAnimation { duration: 150 }
+                                spacing: 6
+                                BotonTexto {
+                                    visible: despliegue.d !== null && (despliegue.d.pagina || "") !== ""
+                                    tema: tema
+                                    texto: despliegue.d ? (despliegue.d.textoPagina || "") : ""
+                                    anchoMax: colDespliegue.width
+                                    onClic: { var p = despliegue.d.pagina; root.mosaicoAbierto = ""; root.pagina = p }
                                 }
-                                Behavior on scale {
-                                    NumberAnimation { duration: 120; easing.type: Easing.OutBack }
-                                }
-                                Text {
-                                    id: icTarjeta
-                                    x: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: tarjeta.icono
-                                    font.family: root.fuente
-                                    font.pixelSize: 20
-                                    color: tema.primary
-                                }
-                                Column {
-                                    anchors.left: icTarjeta.right
-                                    anchors.leftMargin: 10
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    Text {
-                                        width: parent.width
-                                        elide: Text.ElideRight
-                                        text: tarjeta.titulo
-                                        font.family: root.fuente
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: tema.surfaceText
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        elide: Text.ElideRight
-                                        text: tarjeta.detalle
-                                        font.family: root.fuente
-                                        font.pixelSize: 10
-                                        color: root.alfa(tema.surfaceText, 0.65)
-                                    }
-                                }
-                                MouseArea {
-                                    id: maTarjeta
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.pagina = tarjeta.pag
+                                BotonTexto {
+                                    tema: tema
+                                    lleno: true
+                                    texto: despliegue.d ? "Ajustes de " + despliegue.d.nombreAjustes : ""
+                                    anchoMax: colDespliegue.width
+                                    onClic: root.abrirAjustes(despliegue.d.ajustes)
                                 }
                             }
                         }
                     }
 
-                    // CPU, RAM y temperatura (clic abre la página de sistema)
+                    // CPU, RAM y temperatura en una fila (clic abre el monitor del sistema)
                     Rectangle {
+                        visible: root.opc("panel.sistema", true)
                         width: parent.width
-                        height: 74
-                        radius: 16
-                        color: root.alfa(tema.primary, maSis.containsMouse ? 0.2 : 0.1)
+                        height: 40
+                        radius: 14
+                        color: root.alfa(tema.primary, maSis.containsMouse ? 0.18 : 0.07)
                         Behavior on color {
+                            enabled: !root.sinAnimaciones
                             ColorAnimation { duration: 150 }
                         }
 
                         Row {
                             anchors.centerIn: parent
-                            spacing: 14
+                            spacing: 12
 
                             Repeater {
                                 model: [
-                                    { icono: 0xF0EE0, nombre: "CPU", valor: root.cpu, texto: root.cpu + "%" },
-                                    { icono: 0xF035B, nombre: "RAM", valor: root.ram, texto: root.ram + "%" },
-                                    { icono: 0xF2C9, nombre: "Temp", valor: root.temp, texto: root.temp + "°C" }
+                                    { icono: 0xF0EE0, valor: root.cpu, texto: root.cpu + "%" },
+                                    { icono: 0xF035B, valor: root.ram, texto: root.ram + "%" },
+                                    { icono: 0xF2C9, valor: root.temp, texto: root.temp + "°C" }
                                 ]
 
-                                delegate: Column {
+                                delegate: Row {
                                     id: medidor
                                     required property var modelData
                                     property bool alerta: medidor.modelData.valor >= 85
-                                    width: 92
                                     spacing: 6
-
-                                    Row {
-                                        spacing: 6
-                                        Text {
-                                            text: root.ic(medidor.modelData.icono)
-                                            font.family: root.fuente
-                                            font.pixelSize: 14
-                                            color: medidor.alerta ? "#ff5555" : tema.primary
-                                        }
-                                        Text {
-                                            text: medidor.modelData.texto
-                                            font.family: root.fuente
-                                            font.pixelSize: 13
-                                            font.bold: true
-                                            color: tema.surfaceText
-                                        }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: root.ic(medidor.modelData.icono)
+                                        font.family: root.fuente
+                                        font.pixelSize: 13
+                                        color: medidor.alerta ? "#ff5555" : tema.primary
                                     }
                                     Rectangle {
-                                        width: parent.width
-                                        height: 6
-                                        radius: 3
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 44
+                                        height: 5
+                                        radius: 2.5
                                         color: root.alfa(tema.surfaceText, 0.15)
                                         Rectangle {
-                                            width: Math.max(6, parent.width * Math.min(100, medidor.modelData.valor) / 100)
+                                            width: Math.max(5, parent.width * Math.min(100, medidor.modelData.valor) / 100)
                                             height: parent.height
-                                            radius: 3
+                                            radius: 2.5
                                             color: medidor.alerta ? "#ff5555" : tema.primary
                                             Behavior on width {
+                                                enabled: !root.sinAnimaciones
                                                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
                                             }
                                         }
                                     }
                                     Text {
-                                        text: medidor.modelData.nombre
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 36
+                                        text: medidor.modelData.texto
                                         font.family: root.fuente
-                                        font.pixelSize: 10
-                                        color: root.alfa(tema.surfaceText, 0.6)
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: tema.surfaceText
                                     }
                                 }
                             }

@@ -19,7 +19,7 @@ ShellRoot {
     Component.onCompleted: {
         Quickshell.watchFiles = false
         var s = Quickshell.env("AJUSTES_SECCION") || ""
-        if (s !== "") root.irASeccion(s)
+        if (s !== "") root.irAOpcion(s)    // sección ("red") u opción concreta ("red.wifi")
     }
 
     Catalogo { id: catalogo }

@@ -166,6 +166,13 @@ QtObject {
         { id: "barra.esconderPC", s: "barra", g: "Pantalla completa", tipo: "interruptor", def: true, t: "Esconder la barra", a: "Baja al acercar el mouse al borde de arriba.", p: "ocultar fullscreen" },
         { id: "barra.altoSensor", s: "barra", g: "Pantalla completa", tipo: "deslizador", def: 3, min: 1, max: 12, paso: 1, unidad: " px", t: "Alto de la zona que la hace bajar", p: "sensor borde" },
 
+        { id: "panel.wifi", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "Mosaico de Wi-Fi", a: "En el panel de la batería. Clic derecho en un mosaico abre sus ajustes.", p: "mosaicos panel estado red" },
+        { id: "panel.bluetooth", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "Mosaico de Bluetooth", p: "mosaicos panel estado" },
+        { id: "panel.nocturna", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "Mosaico de luz nocturna", p: "mosaicos panel estado" },
+        { id: "panel.limite", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "Mosaico del límite de carga", p: "mosaicos panel estado bateria 80" },
+        { id: "panel.cafeina", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "Mosaico de «Mantener despierto»", p: "mosaicos panel estado cafeina" },
+        { id: "panel.perfiles", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "Modos de energía", a: "Ahorro, Equilibrado y Rendimiento.", p: "panel estado perfil" },
+        { id: "panel.sistema", s: "barra", g: "Panel rápido", tipo: "interruptor", def: true, t: "CPU, RAM y temperatura", p: "panel estado monitor" },
         { id: "barra.abrirAlPasar", s: "barra", g: "Paneles", tipo: "interruptor", def: true, t: "Abrir al pasar el cursor", a: "Hora, campanita y píldora de estado.", p: "hover" },
         { id: "barra.esperaAbrir", s: "barra", g: "Paneles", tipo: "deslizador", def: 60, min: 0, max: 500, paso: 10, unidad: " ms", t: "Espera para abrir", p: "tiempo retardo hover" },
         { id: "barra.esperaCerrar", s: "barra", g: "Paneles", tipo: "deslizador", def: 150, min: 0, max: 1000, paso: 10, unidad: " ms", t: "Espera para cerrar", p: "tiempo retardo hover" },

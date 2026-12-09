@@ -1,9 +1,9 @@
 import QtQuick
 
 QtObject {
-    property color surface: "#141314"
-    property color surfaceText: "#e6e1e2"
-    property color primary: "#cbc4d1"
-    property color primaryText: "#332f39"
-    property color secondary: "#cac5cb"
+    property color surface: "#1a1110"
+    property color surfaceText: "#f2dedc"
+    property color primary: "#ffb3af"
+    property color primaryText: "#630e13"
+    property color secondary: "#f9b5b2"
 }

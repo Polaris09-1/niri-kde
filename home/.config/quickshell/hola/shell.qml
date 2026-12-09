@@ -522,10 +522,14 @@ Scope {
     // Conectado de verdad = emparejado + conectado (no el enlace temporal al emparejar)
     property var btConectado: root.btAdaptador ? root.btAdaptador.devices.values.find(d => d.connected && d.paired) || null : null
 
-    // Agente de emparejamiento: siempre activo; si llega un código, abre el panel
+    // Agente de emparejamiento: siempre activo; si llega una pregunta, sale el aviso grande del centro
     AgenteBluetooth {
         id: agenteBt
-        onPidioAtencion: root.abrirPagina("bluetooth")
+    }
+    VentanaCodigo {
+        s: root
+        tema: tema
+        ag: agenteBt
     }
     function textoBluetooth() {
         if (!root.btAdaptador) return "No instalado"
@@ -981,6 +985,12 @@ Scope {
         function grabacion(): string { return JSON.stringify({ grabando: grabadora.grabando, procesando: grabadora.procesando, segundos: grabadora.segundos, ruta: grabadora.ruta, error: grabadora.error }) }
         function capturar(tipo: string, retraso: int): void { root.capturar(tipo, retraso) }
         function grabarCon(modo: string, audio: string): void { root.grabar(modo, audio) }
+        // Prueba del aviso de emparejar con datos inventados: btPrueba mostrar|confirmar|autorizar|pin|nada
+        // (id 0 no existe en el agente: responder no toca nada real)
+        function btPrueba(tipo: string): void {
+            agenteBt.solicitud = tipo === "nada" ? null : { id: 0, tipo: tipo, codigo: tipo === "pin" || tipo === "autorizar" ? "" : "482913",
+                escritas: tipo === "mostrar" ? 2 : 0, mac: "", nombre: "Teclado de prueba", servicio: tipo === "autorizar" ? "0000110a-0000-1000-8000-00805f9b34fb" : "", teclado: true }
+        }
         function info(): string {
             return JSON.stringify({ panel: root.panel, volumen: root.volumen, silencio: root.silencio,
                 brillo: root.brillo, cpu: root.cpu, ram: root.ram, temp: root.temp,

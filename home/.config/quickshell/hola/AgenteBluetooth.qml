@@ -3,69 +3,56 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Bluetooth
 
-// Agente de emparejamiento Bluetooth + órdenes a bluez, usando bluetoothctl.
+// Agente de emparejamiento Bluetooth + órdenes a bluez (2026-12-08: agente propio).
 //
-// - Mantiene vivo "bluetoothctl --agent KeyboardDisplay" registrado como agente por
-//   defecto: así bluez nos pregunta el código de 6 dígitos (también cuando el
-//   emparejamiento lo inicia el celular).
-// - Las preguntas del agente se muestran en el panel (solicitud) y la respuesta
-//   se escribe por stdin ("yes"/"no"/PIN).
-// - El ESTADO (emparejado/conectado) nunca sale de aquí: sale de las propiedades
-//   reales de bluez (Quickshell.Bluetooth, vía D-Bus). Aquí solo se verifica.
+// - ~/.local/bin/bt-agente.py (Python + Gio, D-Bus con BlueZ) se registra como agente por defecto
+//   (KeyboardDisplay) y habla por líneas JSON: ya no se lee la salida de bluetoothctl.
+// - Las preguntas (código, Sí/No, PIN) se muestran en el panel y en un aviso grande en el centro
+//   (VentanaCodigo en shell.qml); la respuesta vuelve por stdin ("responder <id> si|no [pin]").
+// - Búsqueda clásica + baja energía (Transport=auto) mientras la página está abierta (buscar si|no).
+// - Al emparejar: confianza automática (Trusted) y conexión, dentro del agente.
+// - El ESTADO (emparejado/conectado) nunca sale de aquí: sale de las propiedades reales de bluez
+//   (Quickshell.Bluetooth, vía D-Bus). Aquí solo se verifica.
 Scope {
     id: ag
 
-    property string comando: "bluetoothctl"
+    property string comando: Quickshell.env("HOME") + "/.local/bin/bt-agente.py"
     property bool activo: Bluetooth.defaultAdapter !== null
     property bool registrado: false
 
     // Pregunta pendiente del agente:
-    // { tipo: "confirmar"|"autorizar"|"pin"|"mostrar", codigo, mac, nombre, servicio }
+    // { id, tipo: "confirmar"|"autorizar"|"pin"|"mostrar", codigo, escritas, mac, nombre, servicio, teclado }
     property var solicitud: null
-    // Operación en curso: { mac, tipo: "pair"|"connect"|"disconnect"|"remove" }
+    // Operación en curso: { mac, tipo: "pair"|"connect"|"disconnect"|"remove", texto }
     property var operacion: null
     // Último aviso para el panel: { mac, texto, error }
     property var aviso: null
 
     signal pidioAtencion()     // llegó una pregunta: hay que mostrar el panel
 
-    property string bufer: ""
-    property string ultimoMac: ""
-
     // ===== Utilidades =====
     function dispositivo(mac) {
         return Bluetooth.devices.values.find(d => d.address === mac) || null
     }
-
     function nombre(mac) {
         var d = ag.dispositivo(mac)
         return d ? (d.name || mac) : (mac || "el dispositivo")
     }
-
     function avisar(mac, texto, error) {
         ag.aviso = { mac: mac, texto: texto, error: error }
     }
-
-    // Quita colores ANSI, marcas de readline y el prompt "[algo]> "
-    function limpiar(t) {
-        t = t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/[\x01\x02]/g, "")
-        var i = t.lastIndexOf("\r")
-        if (i >= 0) t = t.slice(i + 1)
-        return t.replace(/^(\[[^\]\n]*\]>\s*)+/, "").trim()
-    }
-
     // Errores de bluez en lenguaje claro
     function traducir(t) {
-        if (/AuthenticationFailed/i.test(t)) return "El emparejamiento falló: el código no coincidió o no se aceptó a tiempo en el celular"
-        if (/AuthenticationCanceled/i.test(t)) return "Se canceló el emparejamiento"
-        if (/AuthenticationRejected/i.test(t)) return "Se rechazó el emparejamiento (en la laptop o en el celular)"
+        if (/AuthenticationFailed/i.test(t)) return "El emparejamiento falló: el código no coincidió o no se escribió a tiempo"
+        if (/AuthenticationCanceled|Canceled/i.test(t)) return "Se canceló el emparejamiento"
+        if (/AuthenticationRejected|Rejected/i.test(t)) return "Se rechazó el emparejamiento"
         if (/AuthenticationTimeout/i.test(t)) return "Se acabó el tiempo para confirmar el código"
-        if (/ConnectionAttemptFailed|page.timeout|Host is down|timed? ?out/i.test(t)) return "El dispositivo no respondió. Deja abierta la pantalla de Bluetooth del celular y acércalo"
+        if (/ConnectionAttemptFailed|page.timeout|Host is down|timed? ?out|NoReply/i.test(t)) return "El dispositivo no respondió. Ponlo en modo de emparejar y acércalo"
         if (/AlreadyExists/i.test(t)) return "Ya estaba emparejado"
         if (/InProgress/i.test(t)) return "Ya hay una operación en curso; espera un momento"
         if (/profile.unavailable|NotAvailable/i.test(t)) return "PERFIL"
         if (/NotReady/i.test(t)) return "El Bluetooth no está listo (¿está apagado?)"
-        if (/DoesNotExist|not available/i.test(t)) return "El dispositivo ya no está al alcance; vuelve a buscar"
+        if (/DoesNotExist|not available|no apareció/i.test(t)) return "El dispositivo no apareció al buscar. Ponlo en modo de emparejar y vuelve a tocarlo"
         return "No se pudo completar: " + t
     }
 
@@ -73,28 +60,27 @@ Scope {
     function enviar(linea) {
         if (proc.running) proc.write(linea + "\n")
     }
-
     function empezar(mac, tipo) {
-        ag.operacion = { mac: mac, tipo: tipo }
+        ag.operacion = { mac: mac, tipo: tipo, texto: "" }
         ag.aviso = null
         vigia.restart()
     }
-
-    function emparejar(mac) { ag.empezar(mac, "pair"); ag.enviar("pair " + mac) }
-    function conectar(mac) { ag.empezar(mac, "connect"); ag.enviar("connect " + mac) }
-    function desconectar(mac) { ag.empezar(mac, "disconnect"); ag.enviar("disconnect " + mac) }
-    function olvidar(mac) { ag.empezar(mac, "remove"); ag.enviar("remove " + mac) }
+    function emparejar(mac) { ag.empezar(mac, "pair"); ag.enviar("emparejar " + mac) }
+    function conectar(mac) { ag.empezar(mac, "connect"); ag.enviar("conectar " + mac) }
+    function desconectar(mac) { ag.empezar(mac, "disconnect"); ag.enviar("desconectar " + mac) }
+    function olvidar(mac) { ag.empezar(mac, "remove"); ag.enviar("olvidar " + mac) }
+    function cancelar(mac) { ag.solicitud = null; ag.enviar("cancelar " + mac) }
+    function buscar(si) { ag.enviar("buscar " + (si ? "si" : "no")) }
 
     // Respuesta a la pregunta del agente (acepta = true/false; pin opcional)
     function responder(acepta, pin) {
         var s = ag.solicitud
         if (!s) return
         ag.solicitud = null
-        if (s.tipo === "pin") ag.enviar(acepta ? (pin || "") : "")
-        else if (s.tipo !== "mostrar") ag.enviar(acepta ? "yes" : "no")
+        if (s.tipo !== "mostrar") ag.enviar("responder " + s.id + " " + (acepta ? "si" : "no") + (pin ? " " + String(pin).replace(/\s/g, "") : ""))
         if (acepta && s.tipo === "confirmar")
-            ag.avisar(s.mac, "Ahora acepta también en tu celular (toca «Vincular»)", false)
-        if (!acepta) ag.avisar(s.mac, "Rechazaste el emparejamiento", true)
+            ag.avisar(s.mac, "Si el otro aparato muestra el mismo código, acéptalo también ahí", false)
+        if (!acepta && s.tipo !== "mostrar") ag.avisar(s.mac, "Rechazaste el emparejamiento", true)
     }
 
     function terminar() {
@@ -102,80 +88,43 @@ Scope {
         vigia.stop()
     }
 
-    // ===== Lectura de la salida de bluetoothctl =====
-    function recibir(datos) {
-        ag.bufer += datos
-        var partes = ag.bufer.split("\n")
-        ag.bufer = partes.pop()
-        partes.forEach(l => ag.linea(ag.limpiar(l)))
-        // Las preguntas del agente no terminan en salto de línea
-        var resto = ag.limpiar(ag.bufer)
-        if (/\(yes\/no\):?\s*$|Enter (PIN code|passkey).*:\s*$/i.test(resto)) {
-            ag.linea(resto)
-            ag.bufer = ""
+    // ===== Eventos del agente (JSON por línea) =====
+    function evento(l) {
+        var e
+        try { e = JSON.parse(l) } catch (err) { return }
+        if (e.ev === "listo") { ag.registrado = true; return }
+        if (e.ev === "pide") {
+            ag.solicitud = { id: e.id, tipo: e.tipo, codigo: e.codigo || "", escritas: e.escritas || 0, mac: e.mac,
+                             nombre: e.nombre || ag.nombre(e.mac), servicio: e.servicio || "", teclado: !!e.teclado }
+            if (ag.operacion && ag.operacion.mac === e.mac) vigia.restart()
+            ag.pidioAtencion()
+            return
         }
-    }
-
-    function nuevaSolicitud(tipo, codigo, servicio) {
-        var mac = ag.operacion ? ag.operacion.mac : ag.ultimoMac
-        // Si lo inició el celular: el que está emparejándose ahora
-        if (!ag.operacion) {
-            var d = Bluetooth.devices.values.find(x => x.pairing) || Bluetooth.devices.values.find(x => x.connected && !x.paired)
-            if (d) mac = d.address
-        }
-        ag.solicitud = { tipo: tipo, codigo: codigo || "", mac: mac, nombre: ag.nombre(mac), servicio: servicio || "" }
-        ag.pidioAtencion()
-    }
-
-    function linea(l) {
-        if (l === "") return
-        var m = l.match(/Device ([0-9A-F]{2}(?::[0-9A-F]{2}){5})/i)
-        if (m) ag.ultimoMac = m[1].toUpperCase()
-
-        if (/Agent registered/.test(l)) { ag.enviar("default-agent"); return }
-        if (/Default agent request successful/.test(l)) { ag.registrado = true; return }
-        if (/Agent unregistered|Failed to register agent/i.test(l)) { ag.registrado = false; return }
-
-        // --- Preguntas del agente ---
-        if ((m = l.match(/Confirm passkey (\d+)/i))) { ag.nuevaSolicitud("confirmar", ("000000" + m[1]).slice(-6)); return }
-        if ((m = l.match(/Authorize service (\S+)/i))) { ag.nuevaSolicitud("autorizar", "", m[1]); return }
-        if (/Request authorization/i.test(l) && /yes\/no/i.test(l)) { ag.nuevaSolicitud("autorizar", "", ""); return }
-        if (/Enter (PIN code|passkey)/i.test(l)) { ag.nuevaSolicitud("pin", "", ""); return }
-        if ((m = l.match(/\[agent\] (?:Passkey|PIN code):?\s*(\d+)/i))) { ag.nuevaSolicitud("mostrar", m[1]); return }
-        if (/Request canceled/i.test(l)) {
+        if (e.ev === "cancelado") {
+            var s = ag.solicitud
             ag.solicitud = null
-            if (ag.operacion && ag.operacion.tipo === "pair") ag.avisar(ag.operacion.mac, "El celular canceló el emparejamiento", true)
+            if (s && ag.operacion && ag.operacion.tipo === "pair") ag.avisar(s.mac, "Se canceló el emparejamiento (tiempo agotado o el otro aparato lo canceló)", true)
             return
         }
-
-        var op = ag.operacion
-        // --- Resultados ---
-        if (/Pairing successful/i.test(l)) {
-            var mp = op ? op.mac : ag.ultimoMac
-            ag.enviar("trust " + mp)                 // queda como dispositivo de confianza
-            verificar.esperar(mp, "pair")
+        if (e.ev === "estado") {
+            if (ag.operacion && ag.operacion.mac === e.mac) ag.operacion = Object.assign({}, ag.operacion, { texto: e.texto })
             return
         }
-        if ((m = l.match(/Failed to pair: (.+)/i))) {
-            ag.solicitud = null
-            var tp = ag.traducir(m[1])
-            ag.avisar(op ? op.mac : ag.ultimoMac, tp === "PERFIL" ? "No se pudo emparejar" : tp, true)
-            ag.terminar()
-            return
+        if (e.ev === "fin") {
+            if (e.op === "pair" || e.op === "connect") {
+                // El código ya no hace falta en pantalla
+                if (ag.solicitud && ag.solicitud.mac === e.mac) ag.solicitud = null
+            }
+            if (!e.ok) {
+                var t = ag.traducir(e.error || "")
+                if (e.op === "connect" && t === "PERFIL")
+                    ag.avisar(e.mac, "Está emparejado, pero ahora no hay ningún servicio que conectar (audio, internet). Es normal en celulares: se conecta solo cuando lo usas", false)
+                else ag.avisar(e.mac, t === "PERFIL" ? "No se pudo completar" : t, true)
+                ag.terminar()
+                return
+            }
+            verificar.esperar(e.mac, e.op === "pair" ? "pair" : e.op === "connect" ? "connect" : e.op === "remove" ? "remove" : "disconnect")
         }
-        if (/Connection successful/i.test(l)) { verificar.esperar(op ? op.mac : ag.ultimoMac, "connect"); return }
-        if ((m = l.match(/Failed to connect: (.+)/i))) {
-            var tc = ag.traducir(m[1])
-            if (tc === "PERFIL") ag.avisar(op ? op.mac : "", "Está emparejado, pero ahora no hay ningún servicio que conectar (audio, internet). Es normal en celulares: se conecta solo cuando lo usas", false)
-            else ag.avisar(op ? op.mac : "", tc, true)
-            ag.terminar()
-            return
-        }
-        if (/Successful disconnected/i.test(l)) { verificar.esperar(op ? op.mac : ag.ultimoMac, "disconnect"); return }
-        if ((m = l.match(/Failed to disconnect: (.+)/i))) { ag.avisar(op ? op.mac : "", ag.traducir(m[1]), true); ag.terminar(); return }
-        if (/Device has been removed/i.test(l)) { ag.avisar(op ? op.mac : "", "Se olvidó " + (op ? ag.nombre(op.mac) : "el dispositivo"), false); ag.terminar(); return }
-        if ((m = l.match(/Failed to remove device: (.+)/i))) { ag.avisar(op ? op.mac : "", ag.traducir(m[1]), true); ag.terminar(); return }
-        if (/Device ([0-9A-F:]{17}) not available/i.test(l) && op) { ag.avisar(op.mac, ag.traducir("not available"), true); ag.terminar(); return }
     }
 
     // Comprueba con las propiedades REALES de bluez antes de decir que salió bien
@@ -189,7 +138,8 @@ Scope {
         function esperar(m, t) { verificar.mac = m; verificar.tipo = t; verificar.intentos = 0; verificar.restart() }
         onTriggered: {
             var d = ag.dispositivo(verificar.mac)
-            var ok = d && (verificar.tipo === "pair" ? d.paired
+            var ok = verificar.tipo === "remove" ? (!d || !d.paired)
+                : d && (verificar.tipo === "pair" ? d.paired
                 : verificar.tipo === "connect" ? (d.connected && d.paired)
                 : !d.connected)
             if (ok || ++verificar.intentos >= 6) {
@@ -201,6 +151,8 @@ Scope {
                 } else if (verificar.tipo === "connect") {
                     if (ok) ag.avisar(verificar.mac, "Conectado a " + n, false)
                     else ag.avisar(verificar.mac, n + " no quedó conectado (el sistema no lo confirma)", true)
+                } else if (verificar.tipo === "remove") {
+                    ag.avisar(verificar.mac, ok ? "Se olvidó " + n : "No se pudo olvidar " + n, !ok)
                 } else {
                     ag.avisar(verificar.mac, ok ? "Desconectado de " + n : "No se pudo desconectar " + n, !ok)
                 }
@@ -209,10 +161,10 @@ Scope {
         }
     }
 
-    // Si no pasa nada en 45 s, avisa y suelta la operación
+    // Si no pasa nada en 90 s, avisa y suelta la operación (escribir el código en un teclado lleva su tiempo)
     Timer {
         id: vigia
-        interval: 45000
+        interval: 90000
         onTriggered: {
             if (ag.operacion) ag.avisar(ag.operacion.mac, ag.nombre(ag.operacion.mac) + " no respondió a tiempo", true)
             ag.solicitud = null
@@ -223,13 +175,11 @@ Scope {
     // ===== El proceso del agente =====
     Process {
         id: proc
-        command: [ag.comando, "--agent", "KeyboardDisplay"]
+        command: [ag.comando]
         running: ag.activo
         stdinEnabled: true
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: datos => ag.recibir(datos)
-        }
+        environment: ({ LC_ALL: "C.UTF-8" })
+        stdout: SplitParser { onRead: l => ag.evento(l) }
         onExited: {
             ag.registrado = false
             ag.solicitud = null
@@ -249,7 +199,7 @@ Scope {
     function pedirPerfiles(mac) {
         if (pInfo.running) return
         pInfo.mac = mac
-        pInfo.command = [ag.comando, "info", mac]
+        pInfo.command = ["bluetoothctl", "info", mac]
         pInfo.running = true
     }
 

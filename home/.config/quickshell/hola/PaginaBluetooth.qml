@@ -30,30 +30,52 @@ Item {
     // (pasa unos segundos mientras se empareja) NO cuenta como conectado.
     function conectado(d) { return d.connected && d.paired }
 
-    // Orden: conectados, emparejados, con nombre, sin nombre
+    // Dispositivos vistos (2026-12-08): BlueZ borra los no emparejados 30 s después de dejar de buscar; aquí
+    // se recuerdan 3 min para que no desaparezcan de la lista antes de emparejar. Tocar uno que ya no está
+    // lo busca de nuevo (el agente espera hasta 25 s a que reaparezca).
+    property var vistos: ({})
+    onDispositivosChanged: {
+        var v = Object.assign({}, b.vistos)
+        var ahora = Date.now()
+        b.dispositivos.forEach(d => v[d.address] = { address: d.address, name: d.name, icon: d.icon, t: ahora })
+        for (var k in v) if (ahora - v[k].t > 180000) delete v[k]
+        b.vistos = v
+    }
+    property var fantasmas: {
+        var vivos = {}
+        b.dispositivos.forEach(d => vivos[d.address] = true)
+        var l = []
+        for (var k in b.vistos) if (!vivos[k]) l.push({ address: k, name: b.vistos[k].name, icon: b.vistos[k].icon,
+            paired: false, connected: false, batteryAvailable: false, fantasma: true })
+        return l
+    }
+
+    // Orden: conectados, emparejados, con nombre, sin nombre (y al final los que ya no se ven)
     property var lista: {
-        var l = b.dispositivos.slice()
-        function rango(d) { return b.conectado(d) ? 0 : d.paired ? 1 : (d.name && d.name !== d.address.replace(/:/g, "-")) ? 2 : 3 }
+        var l = b.dispositivos.concat(b.fantasmas)
+        function rango(d) { return d.fantasma ? 4 : b.conectado(d) ? 0 : d.paired ? 1 : (d.name && d.name !== d.address.replace(/:/g, "-")) ? 2 : 3 }
         l.sort((x, y) => rango(x) - rango(y) || (x.name || "").localeCompare(y.name || ""))
         return l
     }
 
     onActivaChanged: {
         b.elegido = ""
-        if (b.disponible) b.adaptador.discovering = b.activa && b.encendido
+        // La búsqueda la hace el agente: clásicos y de bajo consumo (Transport=auto)
+        if (b.agente) b.agente.buscar(b.activa && b.encendido)
+        if (b.activa && b.encendido) finBusqueda.restart()
         if (b.activa && b.agente && b.aviso && !b.agente.operacion) b.agente.aviso = null
     }
 
-    // Busca durante 30 s y para (ahorra batería)
+    // Busca durante 2 min con la página abierta y para (ahorra batería); ↻ vuelve a empezar
     Timer {
         id: finBusqueda
-        interval: 30000
-        onTriggered: if (b.disponible) b.adaptador.discovering = false
+        interval: 120000
+        onTriggered: if (b.agente) b.agente.buscar(false)
     }
 
     function buscar() {
-        if (!b.encendido) return
-        b.adaptador.discovering = true
+        if (!b.encendido || !b.agente) return
+        b.agente.buscar(true)
         finBusqueda.restart()
     }
 
@@ -62,21 +84,48 @@ Item {
         return op && op.mac === d.address ? op.tipo : ""
     }
 
+    // Teclados con varios canales (X66: «X66 5.0-1/2/3», Fn+Q/W/E): cada canal es otra dirección y otro
+    // emparejamiento. Se muestran como «X66 · canal 3 (Fn+E)»; un canal nuevo de un teclado ya emparejado lo dice.
+    function canal(d) {
+        var m = (d.name || "").match(/^(.+?)\s+\d\.\d-([1-3])$/)
+        return m ? { base: m[1], n: +m[2] } : null
+    }
+    function nombreDe(d) {
+        var c = b.canal(d)
+        return c ? c.base + " · canal " + c.n + " (Fn+" + "QWE"[c.n - 1] + ")" : (d.name || d.address)
+    }
+    function hermanoEmparejado(d) {
+        var c = b.canal(d)
+        return c !== null && !d.paired && b.dispositivos.some(x => x.paired && x.address !== d.address
+            && b.canal(x) !== null && b.canal(x).base === c.base)
+    }
+
     function estadoTexto(d) {
-        if (b.solicitud && b.solicitud.mac === d.address) return "Confirma el código en tu celular"
+        if (b.solicitud && b.solicitud.mac === d.address)
+            return b.solicitud.tipo === "mostrar" ? "Escribe el código en el dispositivo y pulsa Enter" : "Responde a la pregunta del emparejamiento"
         var op = b.operando(d)
-        if (op === "pair") return d.paired ? "Emparejado, guardando…" : "Emparejando…"
+        if (op === "pair") return d.paired ? "Emparejado, guardando…" : (b.agente.operacion.texto || "Emparejando…")
         if (op === "connect") return "Conectando…"
         if (op === "disconnect") return "Desconectando…"
         if (op === "remove") return "Olvidando…"
         if (b.conectado(d)) return "Conectado" + (d.batteryAvailable ? " · batería " + Math.round(d.battery * 100) + "%" : "")
         if (d.paired) return "Emparejado · Desconectado"
-        return "Disponible"
+        if (d.fantasma) return "Ya no se ve · toca para buscarlo y emparejar"
+        if (b.hermanoEmparejado(d)) return "Otro canal de este teclado · toca para emparejarlo también"
+        return "Disponible · toca para emparejar"
     }
 
     function iconoDe(d) {
         var i = d.icon || ""
-        if (/headset|headphone|audio/.test(i)) return 0xF02CB
+        // Sin icono de BlueZ (pasa con los de bajo consumo al principio): por el nombre
+        if (i === "") {
+            var n = (d.name || "").toLowerCase()
+            if (/keyboard|teclado|\bkb\b|x66/.test(n)) i = "keyboard"
+            else if (/mouse|ratón|raton|x11/.test(n)) i = "mouse"
+            else if (/jbl|buds|airpods|headphone|headset|auricular|wh-|wf-|tune/.test(n)) i = "audio"
+            else if (/phone|galaxy|iphone|redmi|xiaomi|pixel|moto/.test(n)) i = "phone"
+        }
+        if (/headset|headphone|audio|speaker/.test(i)) return 0xF02CB
         if (/mouse/.test(i)) return 0xF037D
         if (/keyboard/.test(i)) return 0xF030C
         if (/phone/.test(i)) return 0xF011C
@@ -382,7 +431,7 @@ Item {
                             Text {
                                 width: parent.width
                                 elide: Text.ElideRight
-                                text: fd.modelData.name || fd.modelData.address
+                                text: b.nombreDe(fd.modelData)
                                 font.family: b.s.fuente
                                 font.pixelSize: 13
                                 font.bold: fd.conectado

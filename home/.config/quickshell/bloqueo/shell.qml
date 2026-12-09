@@ -327,20 +327,39 @@ ShellRoot {
     readonly property var medios: root.jugadoresActivos.concat(root.audioActivo)
         .filter((v, i, l) => !l.slice(0, i).some(o => o.toLowerCase().indexOf(v.toLowerCase()) >= 0
             || v.toLowerCase().indexOf(o.toLowerCase()) >= 0))
-    onAudioActivoChanged: root.publicarDespierto()
+    onAudioActivoChanged: esperaMedios.restart()
     readonly property bool despierto: root.cafeina || root.medios.length > 0
 
-    // Sondeo de PipeWire: pw-dump tarda ~35 ms
+    // Audio que suena (2026-12-08: por eventos, antes pw-dump cada 5 s = 720 veces/h de 220 KB de JSON).
+    // «pactl subscribe» avisa cuando cambia un stream (nuevo, pausa, fin); entonces pw-dump, agrupado 300 ms.
+    // El criterio sigue siendo el de PipeWire (state === "running"), no «corked» de pactl: un navegador puede
+    // dejar un stream abierto en silencio sin pausarlo. Repaso cada 60 s por si un stream calla sin aviso.
+    property bool audioPendiente: false
+    function revisarAudio() {
+        if (pAudio.running) root.audioPendiente = true
+        else pAudio.running = true
+    }
+    Process {
+        id: pEventosAudio
+        running: true
+        command: ["pactl", "subscribe"]
+        environment: ({ LC_ALL: "C.UTF-8" })
+        stdout: SplitParser { onRead: l => { if (l.indexOf("sink-input") >= 0) agruparAudio.restart() } }
+        onExited: reintentoEventos.restart()
+    }
+    Timer { id: reintentoEventos; interval: 5000; onTriggered: { pEventosAudio.running = true; root.revisarAudio() } }
+    Timer { id: agruparAudio; interval: 300; onTriggered: root.revisarAudio() }
     Timer {
-        interval: 5000
+        interval: 60000
         repeat: true
         running: true
         triggeredOnStart: true
-        onTriggered: if (!pAudio.running) pAudio.running = true
+        onTriggered: root.revisarAudio()
     }
     Process {
         id: pAudio
         command: ["pw-dump"]
+        onExited: if (root.audioPendiente) { root.audioPendiente = false; pAudio.running = true }
         stdout: StdioCollector {
             onStreamFinished: {
                 var nombres = []
@@ -403,9 +422,20 @@ ShellRoot {
         root.anotar("cafeína " + (root.cafeina ? "encendida" : "apagada"))
     }
     readonly property string mediosTexto: root.medios.join(", ")     // solo cambia si cambia de verdad
-    onMediosTextoChanged: {
-        root.publicarDespierto()
-        root.anotar(root.medios.length ? "reproduciendo: " + root.medios.join(", ") : "sin reproducción")
+    // Publicar y anotar cuando el estado lleve 2 s quieto: Zen se enciende y apaga cada segundo a veces
+    // (antes eran ~500 líneas del registro y una escritura del archivo que relee hola por cada vaivén).
+    // El inhibidor NO espera: `despierto` sigue siendo inmediato.
+    property string mediosAnotados: ""
+    onMediosTextoChanged: esperaMedios.restart()
+    Timer {
+        id: esperaMedios
+        interval: 2000
+        onTriggered: {
+            root.publicarDespierto()
+            if (root.mediosTexto === root.mediosAnotados) return
+            root.mediosAnotados = root.mediosTexto
+            root.anotar(root.medios.length ? "reproduciendo: " + root.mediosTexto : "sin reproducción")
+        }
     }
 
     // Registro para saber por qué pasó algo: solo nombres de apps, nunca títulos. Últimas 500 líneas.

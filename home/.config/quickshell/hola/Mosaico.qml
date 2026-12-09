@@ -23,14 +23,17 @@ Rectangle {
     signal desplegar()
     signal ajustes()
 
+    // Mientras el delegado se crea, `tema` aún no llegó: colores transparentes en vez de 174 advertencias por recarga
+    readonly property var t: m.tema || ({ primary: Qt.rgba(0, 0, 0, 0), primaryText: Qt.rgba(0, 0, 0, 0),
+        surface: Qt.rgba(0, 0, 0, 0), surfaceText: Qt.rgba(0, 0, 0, 0) })
     function alfa(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
     height: 46
     radius: 14
-    color: m.activo ? m.alfa(m.tema.primary, hover.hovered ? 0.28 : 0.2)
-        : m.alfa(m.tema.primary, hover.hovered ? 0.14 : 0.07)
+    color: m.activo ? m.alfa(m.t.primary, hover.hovered ? 0.28 : 0.2)
+        : m.alfa(m.t.primary, hover.hovered ? 0.14 : 0.07)
     border.width: m.abierto ? 1 : 0
-    border.color: m.alfa(m.tema.primary, 0.6)
+    border.color: m.alfa(m.t.primary, 0.6)
     Behavior on color {
         enabled: !m.sinAnim
         ColorAnimation { duration: 150 }
@@ -53,7 +56,7 @@ Rectangle {
         width: 32
         height: 32
         radius: 16
-        color: m.activo ? m.tema.primary : m.alfa(m.tema.primary, maCirculo.containsMouse ? 0.25 : 0.12)
+        color: m.activo ? m.t.primary : m.alfa(m.t.primary, maCirculo.containsMouse ? 0.25 : 0.12)
         opacity: m.ocupado ? 0.6 : 1
         scale: maCirculo.pressed && !m.sinAnim ? 0.9 : 1
         Behavior on color {
@@ -65,7 +68,7 @@ Rectangle {
             text: m.icono
             font.family: m.fuente
             font.pixelSize: 16
-            color: m.activo ? m.tema.primaryText : m.tema.primary
+            color: m.activo ? m.t.primaryText : m.t.primary
         }
         MouseArea {
             id: maCirculo
@@ -95,7 +98,7 @@ Rectangle {
                 font.family: m.fuente
                 font.pixelSize: 12
                 font.bold: true
-                color: m.tema.surfaceText
+                color: m.t.surfaceText
             }
             Rectangle {
                 id: chip
@@ -104,7 +107,7 @@ Rectangle {
                 width: Math.min(txtChip.implicitWidth + 10, 90)
                 height: 15
                 radius: 7.5
-                color: m.tema.primary
+                color: m.t.primary
                 Text {
                     id: txtChip
                     anchors.centerIn: parent
@@ -115,7 +118,7 @@ Rectangle {
                     font.family: m.fuente
                     font.pixelSize: 9
                     font.bold: true
-                    color: m.tema.primaryText
+                    color: m.t.primaryText
                 }
             }
         }
@@ -125,7 +128,7 @@ Rectangle {
             text: m.detalle
             font.family: m.fuente
             font.pixelSize: 10
-            color: m.alfa(m.tema.surfaceText, 0.65)
+            color: m.alfa(m.t.surfaceText, 0.65)
         }
     }
 
@@ -138,7 +141,7 @@ Rectangle {
         text: String.fromCodePoint(0xF0142)
         font.family: m.fuente
         font.pixelSize: 15
-        color: m.alfa(m.tema.surfaceText, hover.hovered ? 0.8 : 0.45)
+        color: m.alfa(m.t.surfaceText, hover.hovered ? 0.8 : 0.45)
         rotation: m.abierto ? 90 : 0
         Behavior on rotation {
             enabled: !m.sinAnim

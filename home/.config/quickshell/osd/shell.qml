@@ -161,11 +161,22 @@ ShellRoot {
     // ----- Bloq Mayús (LED del teclado, cada 200 ms) -----
     property var ledsMayus: []
     property bool mayusLeido: false
+    // La lista se renueva (2026-12-08): al reconectar el X66 su LED cambia de número (input19 → inputNN) y antes
+    // se seguía leyendo el viejo cada 200 ms (21 000 avisos en el registro y Bloq Mayús sin mostrarse). Ahora:
+    // si una lectura falla, se busca otra vez; y cada 30 s, por si se conectó otro teclado.
+    function buscarLeds() { if (!pLeds.running) pLeds.running = true }
     Process {
+        id: pLeds
         running: true
         command: ["sh", "-c", "for l in /sys/class/leds/*::capslock; do [ -e \"$l/brightness\" ] && echo \"$l/brightness\"; done"]
-        stdout: StdioCollector { onStreamFinished: root.ledsMayus = this.text.split("\n").filter(l => l.length > 0) }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var l = this.text.split("\n").filter(x => x.length > 0)
+                if (JSON.stringify(l) !== JSON.stringify(root.ledsMayus)) root.ledsMayus = l
+            }
+        }
     }
+    Timer { interval: 30000; repeat: true; running: true; onTriggered: root.buscarLeds() }
     Variants {
         id: lectores
         model: root.ledsMayus
@@ -173,6 +184,8 @@ ShellRoot {
             required property var modelData
             path: modelData
             blockLoading: true
+            printErrors: false
+            onLoadFailed: root.buscarLeds()
         }
     }
     Timer {

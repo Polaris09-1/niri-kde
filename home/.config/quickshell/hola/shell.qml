@@ -1183,12 +1183,14 @@ Scope {
         }
     }
 
+    // Solo con el panel de estado abierto (2026-12-08): CPU/RAM/temperatura y el brillo solo se ven ahí; antes corría
+    // siempre (sh + 4 programas cada 2 s ≈ 9000 procesos por hora). Al abrir, lee al instante.
     Timer {
         interval: 2000
-        running: true
+        running: root.panel === "estado"
         repeat: true
         triggeredOnStart: true
-        onTriggered: pSistema.running = true
+        onTriggered: if (!pSistema.running) pSistema.running = true
     }
 
     Timer {

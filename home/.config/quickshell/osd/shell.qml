@@ -30,6 +30,21 @@ ShellRoot {
     property string fuente: "JetBrainsMono Nerd Font"
 
     Colors { id: tema }
+    readonly property var colores: tema
+
+    // Ajustes compartidos (solo lo que usa la rueda: Ajustes → Teclado → Rueda, retardo de repetición, animaciones)
+    property var conf: ({})
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/quickshell/ajustes/ajustes.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { var d = JSON.parse(text()); root.conf = d && typeof d === "object" ? d : {} } catch (e) {} }
+        onLoadFailed: root.conf = {}
+    }
+
+    // Rueda del X66 (modos, pulsaciones y menú circular): Rueda.qml
+    Rueda { id: rueda; osd: root; conf: root.conf }
 
     // ===== Estado =====
     property var sink: Pipewire.defaultAudioSink
@@ -327,6 +342,13 @@ ShellRoot {
             root.libreValor = valor < 0 ? -1 : valor / 100
             root.mostrar("libre")
             return texto
+        }
+        // Rueda: simular un evento ("+", "-", "p", "m", "c") y ver su estado
+        function rueda(e: string): string { rueda.evento(e); return e }
+        function ruedaInfo(): string {
+            return JSON.stringify({ modo: rueda.modoBase, temporal: rueda.modoTemporal ? rueda.modoTemporal.id : "", abierto: rueda.abierto,
+                nivel: rueda.nivel ? rueda.nivel.titulo : "", sel: rueda.items[rueda.sel] ? rueda.items[rueda.sel].t : "",
+                items: rueda.items.map(x => x.t), fase: rueda.fase, app: rueda.appId })
         }
         function info(): string {
             return JSON.stringify({ activo: root.activo, tipo: root.tipo, volumen: root.volumen,

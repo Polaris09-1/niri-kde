@@ -1,0 +1,8 @@
+#!/bin/sh
+# rueda-evento <+|-|p|m|c> — manda un evento de la rueda del X66 al módulo osd (Rueda.qml) por su tubería.
+# Lo llaman los atajos de niri (XF86Launch5/6/7, ver config.kdl). Si el módulo no corre, la tubería no tiene
+# lector y dd falla al instante (oflag=nonblock): nunca se queda colgado.
+#   +  giro a la derecha · -  giro a la izquierda · p  pulsación (con repeticiones si se mantiene)
+#   m  Mod+pulsar (silenciar) · c  Mod+Mayús+pulsar (círculo)
+printf '%s\n' "$1" | dd of="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/rueda/eventos" oflag=nonblock status=none 2>/dev/null
+exit 0

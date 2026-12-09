@@ -1,0 +1,15 @@
+# Rueda del teclado Attack Shark X66 (Bluetooth, 0c45:fefe; vale para sus 3 canales Fn+Q/W/E porque
+# todos usan el mismo fabricante y producto). Cambia SOLO sus teclas de volumen por teclas libres que
+# niri ata a ~/.local/bin/rueda-evento (menú circular y modos). Las teclas de volumen de la laptop
+# y de otros teclados no cambian.
+#   Subir volumen (c00e9) → F14 (XF86Launch5) · Bajar (c00ea) → F15 (XF86Launch6) · Silenciar (c00e2) → F16 (XF86Launch7)
+#
+# Instalar:
+#   sudo install -m 644 61-rueda-x66.hwdb /etc/udev/hwdb.d/
+#   sudo systemd-hwdb update && sudo udevadm trigger --subsystem-match=input --action=change
+# Quitar:
+#   sudo rm /etc/udev/hwdb.d/61-rueda-x66.hwdb && sudo systemd-hwdb update && sudo udevadm trigger --subsystem-match=input --action=change
+evdev:input:b0005v0C45pFEFE*
+ KEYBOARD_KEY_c00e9=f14
+ KEYBOARD_KEY_c00ea=f15
+ KEYBOARD_KEY_c00e2=f16

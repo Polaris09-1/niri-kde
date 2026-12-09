@@ -395,6 +395,15 @@ binds {
 
     // Example media keys mapping using playerctl.
     // This will work with any MPRIS-enabled media player.
+    // Rueda del Attack Shark X66 (2026-12-08): la regla hwdb del repo (udev/61-rueda-x66.hwdb) cambia SOLO sus
+    // teclas de volumen a XF86Launch5 (+), XF86Launch6 (-) y XF86Launch7 (pulsar). Lo que hacen lo decide el
+    // módulo osd (Rueda.qml): modos, pulsación corta/larga/doble y menú circular. La pulsación se repite a
+    // propósito (así se sabe que está mantenida). Las teclas de volumen de la laptop no cambian.
+    XF86Launch5 allow-when-locked=true repeat=false { spawn "@HOME@/.local/bin/rueda-evento" "+"; }
+    XF86Launch6 allow-when-locked=true repeat=false { spawn "@HOME@/.local/bin/rueda-evento" "-"; }
+    XF86Launch7 { spawn "@HOME@/.local/bin/rueda-evento" "p"; }
+    Mod+XF86Launch7 allow-when-locked=true repeat=false hotkey-overlay-title="Rueda: silenciar" { spawn "@HOME@/.local/bin/rueda-evento" "m"; }
+    Mod+Shift+XF86Launch7 repeat=false hotkey-overlay-title="Rueda: menú circular" { spawn "@HOME@/.local/bin/rueda-evento" "c"; }
     XF86AudioPlay        allow-when-locked=true { spawn-sh "playerctl play-pause"; }
     XF86AudioStop        allow-when-locked=true { spawn-sh "playerctl stop"; }
     XF86AudioPrev        allow-when-locked=true { spawn-sh "playerctl previous"; }

@@ -32,6 +32,7 @@
 .local/bin/ajustes-abrir.sh
 .local/bin/dock-miniatura.py
 .local/bin/teclado-idiomas.py
+.local/bin/rueda-evento
 .local/bin/ajustes-niri.sh
 .local/bin/ajustes-respaldo.sh
 .local/bin/ajustes-pantalla.sh

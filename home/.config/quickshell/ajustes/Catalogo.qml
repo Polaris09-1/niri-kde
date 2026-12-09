@@ -49,6 +49,11 @@ QtObject {
         // Idiomas del teclado: los pinta Idiomas.qml (dentro de SeccionEntrada). Reemplaza a la vieja "Distribución" (niri.kb.layout).
         { id: "niri.kb.idiomas", s: "entrada", tipo: "libre", def: ["us", "latam"], t: "Idiomas del teclado",
           p: "idioma layout distribucion xkb teclado español latino ingles añadir cambiar" },
+        // Rueda del X66 (la pinta RuedaAjustes.qml; los modos y círculos están en osd/rueda-circulos.js)
+        { id: "rueda.modos", s: "entrada", tipo: "libre", def: ["volumen", "brillo", "espacios", "columnas", "multimedia", "zoom"], t: "Rueda del teclado",
+          p: "rueda perilla knob x66 volumen menu circular modos doble pulsacion" },
+        { id: "rueda.appsApagadas", s: "entrada", tipo: "libre", def: [], t: "Círculos de la rueda por app", p: "rueda krita gimp navegador atajos" },
+        { id: "rueda.ocultos", s: "entrada", tipo: "libre", def: [], t: "Opciones del menú circular", p: "rueda quitar ocultar" },
         { id: "niri.kb.altgr", s: "entrada", g: "Teclado", tipo: "elegir", def: "ralt", t: "Tecla para caracteres especiales (AltGr)",
           a: "La que da @ # ~ { } en Español. Útil en teclados sin AltGr (Mod+; escribe ñ).",
           lista: [{ v: "ralt", t: "Alt derecho" }, { v: "caps", t: "Bloq Mayús" }, { v: "menu", t: "Menú" }, { v: "rctrl", t: "Ctrl derecho" }],

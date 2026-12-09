@@ -30,6 +30,7 @@
 .local/bin/fondo-monitor.py
 .local/bin/workspace-circular.sh
 .local/bin/ajustes-abrir.sh
+.local/bin/dock-miniatura.py
 .local/bin/ajustes-niri.sh
 .local/bin/ajustes-respaldo.sh
 .local/bin/ajustes-pantalla.sh

@@ -911,6 +911,9 @@ Scope {
         root.descargadosMonWh = mw
         root.descargadosMonMb = mb
         root.versionMon++
+        // Solo fondos dentro de la carpeta de fondos (nunca el cwd de la galería)
+        var base = root.carpeta + "/"
+        l = l.filter(function (r) { return r.indexOf(base) === 0 })
         if (JSON.stringify(l) !== JSON.stringify(root.fondos)) { root.fondos = l; pedirMedidas.restart() }
         root.descargados = d
         root.versionWh++

@@ -135,7 +135,7 @@ if confirmar "   ¿Copiar los archivos (con respaldo de los que ya existan)?"; t
     done < <(grep -vE '^\s*(#|$)' "$REPO/archivos.txt")
     echo "   Instalados/actualizados: $nuevos · ya iguales: $iguales · respaldados antes de sobrescribir: $respaldados"
     [ "$respaldados" -gt 0 ] && echo "   Respaldo en: $RESPALDO"
-    hacer mkdir -p "$HOME/Pictures/wallpapers" "$HOME/Pictures/Screenshots"
+    hacer mkdir -p "$HOME/Pictures/wallpapers"/{monitores,celular,wallhaven,motionbgs} "$HOME/Pictures/Screenshots"
     # Prompt (starship) y fastfetch: una línea en ~/.bashrc (solo si no está)
     if ! grep -qs 'config/bash/escritorio.sh' "$HOME/.bashrc"; then
         if [ "$SIMULAR" = si ]; then echo "   [simular] añadir a ~/.bashrc: . ~/.config/bash/escritorio.sh"

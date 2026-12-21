@@ -58,7 +58,7 @@ find "$DEST" -type l | while IFS= read -r enlace; do
 done
 
 # Datos personales → marcadores
-grep -rlI --null -F "$HOME" "$DEST" | xargs -0 -r sed -i "s#$HOME#@HOME@#g"
+{ grep -rlI --null -F "$HOME" "$DEST" || [[ $? == 1 ]]; } | xargs -0 -r sed -i "s#$HOME#@HOME@#g"
 reloj="$DEST/.config/quickshell/escritorio/WidgetReloj.qml"
 [ -f "$reloj" ] && sed -i -E 's/(property string nombre: )"[^"]*"/\1"@NOMBRE@"/' "$reloj"
 
@@ -71,7 +71,7 @@ rm -f "$DEST/.config/quickshell/escritorio/clima-ciudad.json" "$DEST/.config/qui
 # Fondo propio por monitor: rutas de archivos de esta máquina (no sube)
 rm -f "$DEST/.config/quickshell/fondo/por-monitor.json" "$DEST/.config/quickshell/fondo/por-monitor.json.lock"
 if [ -f "$disenos" ]; then
-    if jq '(.. | objects | select(has("elementos")) | .elementos) |= map(select(.tipo != "icono" and .tipo != "grupo") | del(.opciones.nombre))' \
+    if jq '.fondos = {} | (.. | objects | select(has("elementos")) | .elementos) |= map(select(.tipo != "icono" and .tipo != "grupo") | del(.opciones.nombre))' \
         "$disenos" > "$disenos.limpio"; then
         mv -f "$disenos.limpio" "$disenos"
     else
@@ -90,18 +90,6 @@ if [ -f "$galaj" ]; then
         rm -f "$galaj" "$galaj.limpio"
     fi
 fi
-# Fondos +18 descargados: su nombre (wallhaven-<id>) no puede salir en los diseños del escritorio
-desc18="$HOME/.local/state/galeria/wallhaven-descargas.json"
-if [ -f "$disenos" ] && [ -f "$desc18" ]; then
-    ids18="$(jq -c '[to_entries[] | select(.value.pureza != "sfw") | "wallhaven-" + .key + "."]' "$desc18" 2>/dev/null || echo '[]')"
-    if jq --argjson n "$ids18" '.fondos |= with_entries(select(.key as $k | ($n | map(. as $i | $k | contains($i)) | any) | not))' \
-        "$disenos" > "$disenos.limpio"; then
-        mv -f "$disenos.limpio" "$disenos"
-    else
-        rm -f "$disenos" "$disenos.limpio"
-    fi
-fi
-
 # Luz nocturna: no subir la ubicación (lat/lon). En el repo queda 0,0; quien instale pone la suya
 # en LuzNocturna.qml o en hola/luz-nocturna.json (se crea solo al arrancar)
 rm -f "$DEST/.config/quickshell/hola/luz-nocturna.json"
@@ -119,6 +107,7 @@ fi
 if [ -d /usr/share/sddm/themes/niri-matugen ]; then
     mkdir -p "$REPO/sddm/niri-matugen"
     cp -a /usr/share/sddm/themes/niri-matugen/{Main.qml,metadata.desktop,theme.conf} "$REPO/sddm/niri-matugen/"
+    sed -i 's/^Author=.*/Author=niri-kde/' "$REPO/sddm/niri-matugen/metadata.desktop"
     echo "   niri-matugen (tema anterior, no activo; sin background.jpg: si lo usas, copia ahí una imagen)"
 fi
 if [ -f /etc/sddm.conf.d/theme.conf ]; then

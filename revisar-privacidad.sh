@@ -56,6 +56,14 @@ if [ -f "$disenos" ] && ! jq -e '[.. | objects | select(has("elementos")) | .ele
     echo "-- $disenos contiene iconos, grupos o el nombre del saludo (o no se puede leer)"
     grave=1
 fi
+if [ -f "$disenos" ] && ! jq -e '(.fondos // {}) == {}' "$disenos" >/dev/null 2>&1; then
+    echo "-- Hay nombres de fondos en el diseño del escritorio"
+    grave=1
+fi
+if grep -q '^Author=' sddm/niri-matugen/metadata.desktop && grep '^Author=' sddm/niri-matugen/metadata.desktop | grep -vqFx 'Author=niri-kde'; then
+    echo "-- Revisa el autor del tema niri-matugen"
+    grave=1
+fi
 # Galería: «Difuminar» y «Difuminar al grabar o compartir» encendidos y nada de +18 guardado
 galaj="home/.config/quickshell/galeria/ajustes.json"
 if [ -f "$galaj" ] && ! jq -e '(.whDifuminar != false) and (.whDifuminarExpuesto != false) and (.seccion18 != true) and (has("adultos") | not)' "$galaj" >/dev/null 2>&1; then

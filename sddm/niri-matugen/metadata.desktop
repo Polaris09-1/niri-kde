@@ -1,7 +1,7 @@
 [SddmGreeterTheme]
 Name=Niri Matugen
 Description=Tema con fondo y colores de matugen
-Author=Joseph
+Author=niri-kde
 Version=1.0
 Type=sddm-theme
 MainScript=Main.qml

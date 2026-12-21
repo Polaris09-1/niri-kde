@@ -156,8 +156,8 @@ direcciones MAC/IP, tu ruta personal, el nombre del equipo y **los nombres de tu
 guardadas**. Si avisa de algo, corrígelo antes de hacer `git push`.
 
 Del escritorio **no se suben** tus recordatorios, la ciudad del clima, los nombres de tus archivos y
-grupos ni el nombre del saludo. Sí se suben los widgets, su posición y los nombres de los fondos que
-tengan un diseño propio.
+grupos ni el nombre del saludo. Se conserva la distribución global de los widgets. Los diseños por fondo
+y los nombres de tus vídeos se quedan en tu equipo.
 
 ## Estructura
 

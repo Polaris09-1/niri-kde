@@ -28,6 +28,8 @@ ShellRoot {
     // ===== Ajustes =====
     property int atenuarSeg: 570          // 9:30
     property int bloquearSeg: 600         // 10:00
+    property string modoPantalla: "bloqueo"
+    property int inactividadPantallaSeg: 900
     property int apagarPantallaSeg: 30    // con la sesión bloqueada y sin tocar nada
     property int suspenderSeg: 1800       // 30 min, solo con batería
     property real opacidadAtenuado: 0.55
@@ -74,7 +76,7 @@ ShellRoot {
     // el módulo "fondo"; si aún no existe, el original mientras se crea).
     property string rutaAnimada: ""     // "" = no hay (o es una imagen fija)
     property string elegido: ""         // ~/.cache/wallpaper-actual
-    readonly property bool pantallaApagada: inactivoPantalla.isIdle
+    readonly property bool pantallaApagada: (inactivoPantalla.enabled && inactivoPantalla.isIdle) || (pantallaPorTiempo.enabled && pantallaPorTiempo.isIdle)
     FileView {
         path: Quickshell.env("HOME") + "/.cache/wallpaper-actual"
         watchChanges: true
@@ -302,10 +304,18 @@ ShellRoot {
     }
     IdleMonitor {
         id: inactivoPantalla
-        enabled: root.bloqueado && root.apagarPantallaSeg > 0
-        timeout: root.apagarPantallaSeg
+        enabled: root.modoPantalla === "bloqueo" && !root.reiniciandoMonitores && root.bloqueado && root.apagarPantallaSeg > 0
+        timeout: Math.max(1, root.apagarPantallaSeg)
         respectInhibitors: false
-        onIsIdleChanged: if (isIdle) Quickshell.execDetached(["niri", "msg", "action", "power-off-monitors"])
+        onIsIdleChanged: if (enabled && isIdle && !root.simular) Quickshell.execDetached(["niri", "msg", "action", "power-off-monitors"])
+    }
+    // Sigue contando aunque la sesión se bloquee antes de llegar al límite.
+    IdleMonitor {
+        id: pantallaPorTiempo
+        enabled: root.modoPantalla === "inactividad" && !root.reiniciandoMonitores
+        timeout: root.inactividadPantallaSeg
+        respectInhibitors: true
+        onIsIdleChanged: if (enabled && isIdle && !root.simular) Quickshell.execDetached(["niri", "msg", "action", "power-off-monitors"])
     }
     IdleMonitor {
         id: inactivoSuspender
@@ -488,13 +498,17 @@ ShellRoot {
         var b = root.opc("energia.bloquearMin", 10) * 60
         root.bloquearSeg = b
         root.atenuarSeg = Math.max(1, b - root.opc("energia.atenuarSeg", 30))
+        var modo = root.opc("energia.modoPantalla", "bloqueo")
+        root.modoPantalla = ["inactividad", "nunca"].indexOf(modo) >= 0 ? modo : "bloqueo"
+        var minutos = Number(root.opc("energia.pantallaMin", 15))
+        root.inactividadPantallaSeg = (isFinite(minutos) ? Math.max(1, Math.min(240, Math.round(minutos))) : 15) * 60
         root.apagarPantallaSeg = root.opc("energia.apagarSeg", 30)
         root.suspenderSeg = root.opc("energia.suspenderMin", 30) * 60
     }
     function aplicarAjustes() {
-        var antes = [root.bloquearSeg, root.atenuarSeg, root.apagarPantallaSeg, root.suspenderSeg].join()
+        var antes = [root.bloquearSeg, root.atenuarSeg, root.apagarPantallaSeg, root.suspenderSeg, root.modoPantalla, root.inactividadPantallaSeg].join()
         root.tiemposDeAjustes()
-        if (antes === [root.bloquearSeg, root.atenuarSeg, root.apagarPantallaSeg, root.suspenderSeg].join()) return
+        if (antes === [root.bloquearSeg, root.atenuarSeg, root.apagarPantallaSeg, root.suspenderSeg, root.modoPantalla, root.inactividadPantallaSeg].join()) return
         // IdleMonitor ignora un timeout nuevo si no se reactiva; si no cambió nada, no se toca el contador
         root.reiniciandoMonitores = true
         reactivarMonitores.restart()

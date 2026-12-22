@@ -7,7 +7,7 @@ transiciones, escritorio personalizable con widgets, avisos, OSD y pantalla de b
 [matugen](https://github.com/InioX/matugen): la interfaz, las apps GTK y Qt/KDE, la terminal, niri y
 la pantalla de inicio de sesión.
 
-[**Instalar la edición AIO Intel 0.4.0**](aio/README.md) · [Conectar dos equipos](dupla/README.md) · [Instalación original](#instalación) · [Atajos](#atajos)
+[**Instalar la edición AIO Intel 0.4.0**](aio/README.md) · [Conectar dos equipos, compartir capturas y configurar el apagado de pantalla](dupla/README.md) · [Instalación original](#instalación) · [Atajos](#atajos)
 
 ![Escritorio](capturas/escritorio.jpg)
 

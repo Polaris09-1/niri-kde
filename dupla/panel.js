@@ -19,8 +19,59 @@ async function post(url, data) {
 }
 const send = data => post("/signal", data);
 
+const edges = ["top","left","right","bottom"];
+let moving = false, switching = false, sharing = false;
+function clipState(c) {
+  if (!c || finished) return;
+  sharing = c.enabled;
+  $("share").disabled = switching;
+  $("share").setAttribute("aria-pressed", String(c.enabled));
+  $("share").textContent = c.enabled ? "Pausar" : "Compartir";
+  $("sharing").textContent = (c.active ? "Activo · " : "") + c.note +
+      (c.peer && !c.enabled ? " · El otro equipo está listo" : "");
+}
+$("share").onclick = async () => {
+  if (finished || switching) return;
+  switching = true;
+  $("share").disabled = true;
+  try {
+    const data = await post("/clipboard", {enabled:!sharing});
+    switching = false;
+    clipState(data);
+  } catch { fail(); }
+};
+async function move(side) {
+  if (finished || moving) return;
+  moving = true;
+  for (const key of edges) $(key).disabled = true;
+  $("where").textContent = "Consultando Lan Mouse…";
+  try {
+    const data = await post("/position", {side});
+    if (finished) return;
+    if (data.side) for (const key of edges) $(key).setAttribute("aria-pressed", String(data.side === key));
+    $("where").textContent = data.note;
+  } catch { $("where").textContent = "Comprueba Lan Mouse y vuelve a elegir el borde."; }
+  finally {
+    moving = false;
+    for (const key of edges) $(key).disabled = finished;
+  }
+}
+for (const key of edges) $(key).onclick = () => move(key);
+let mediaDown = false;
+function stopMedia() {
+  if (finished || mediaDown) return;
+  mediaDown = true;
+  release();
+  pc.close();
+  $("remote").srcObject = null;
+  $("status").textContent = "Sin audio ni vídeo";
+  $("hint").textContent = "Puedes seguir usando el portapapeles y Lan Mouse. Para recuperar el vídeo, inicia otra sesión.";
+  $("notice").textContent = "Revisa los permisos de red del navegador.";
+  draw();
+}
+
 function draw() {
-  const ready = pc.connectionState === "connected" && !finished;
+  const ready = pc.connectionState === "connected" && !finished && !mediaDown;
   const picture = ready && other.video !== "off";
   $("idle").hidden = picture;
   $("remote").style.visibility = picture ? "visible" : "hidden";
@@ -53,6 +104,10 @@ function release() {
 function end(reason) {
   if (finished) return;
   finished = true;
+  for (const key of [...edges, "share"]) $(key).disabled = true;
+  $("sharing").textContent = "Desconectado";
+  $("share").setAttribute("aria-pressed", "false");
+  $("share").textContent = "Compartir";
   release();
   pc.close();
   $("remote").srcObject = null;
@@ -133,7 +188,7 @@ pc.ontrack = event => {
   $("remote").play().catch(()=>{});
 };
 pc.onconnectionstatechange = () => {
-  if (["failed","disconnected","closed"].includes(pc.connectionState)) return fail();
+  if (["failed","disconnected","closed"].includes(pc.connectionState)) return stopMedia();
   draw();
 };
 
@@ -151,31 +206,41 @@ async function describe(desc) {
 async function poll() {
   if (finished) return;
   try {
-    const {role,event,closed,ram} = await post("/poll");
+    const {role,event,closed,ram,clip} = await post("/poll");
+    if (finished) return;
+    if (!switching) clipState(clip);
     if (closed) return fail();
     $("role").textContent = role === "aio" ? "All-in-One" : "Laptop";
     $("ram").textContent = ram == null ? "" : "RAM de la AIO · " + ram + " %";
-    if (!started) {
-      started = true;
-      if (role === "laptop") {
-        for (const kind of ["video","audio"]) pc.addTransceiver(kind, {direction:"sendrecv"});
-        await describe(await pc.createOffer());
-      }
+    if (!started && role === "laptop") {
+      $("layout").hidden = false;
+      move();
     }
-    if (event?.type === "media") {
-      other = event; draw();
-      if (other.video === "off" && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
-    } else if (event) {
-      await pc.setRemoteDescription(event);
-      if (event.type === "offer") {
-        for (const t of pc.getTransceivers()) t.direction = "sendrecv";
-        await describe(await pc.createAnswer());
+    try {
+      if (!mediaDown) {
+        if (!started) {
+          started = true;
+          if (role === "laptop") {
+            for (const kind of ["video","audio"]) pc.addTransceiver(kind, {direction:"sendrecv"});
+            await describe(await pc.createOffer());
+          }
+        }
+        if (event?.type === "media") {
+          other = event; draw();
+          if (other.video === "off" && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+        } else if (event) {
+          await pc.setRemoteDescription(event);
+          if (event.type === "offer") {
+            for (const t of pc.getTransceivers()) t.direction = "sendrecv";
+            await describe(await pc.createAnswer());
+          }
+        }
       }
-    }
-    setTimeout(poll, pc.connectionState === "connected" ? 650 : 220);
+    } catch { stopMedia(); }
+    setTimeout(poll, mediaDown || pc.connectionState === "connected" ? 650 : 220);
   } catch { fail(); }
 }
 setTimeout(() => {
-  if (pc.connectionState !== "connected") end("Sin conexión multimedia. Revisa la red local, el aislamiento Wi-Fi y los permisos del navegador.");
+  if (pc.connectionState !== "connected") stopMedia();
 }, 45000);
 poll();

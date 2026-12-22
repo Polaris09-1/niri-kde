@@ -17,6 +17,9 @@ import subprocess
 import threading
 import time
 import webbrowser
+import tempfile
+
+from clipboard_sync import Clipboard
 
 HERE = Path(__file__).resolve().parent
 PORT = 48765
@@ -60,7 +63,48 @@ def route(peer):
     raise ValueError("No encuentro una ruta local directa por Wi-Fi o Ethernet.")
 
 
-def mouse_profile(peer, side):
+SIDES = {"left": "izquierda", "right": "derecha", "top": "arriba", "bottom": "abajo"}
+
+
+def position(peer, side=None):
+    """Solo se opera sobre la conexión de la IP ya elegida localmente."""
+    peer = private(peer)
+    if side is not None and (not isinstance(side, str) or side not in SIDES):
+        raise ValueError("Lado desconocido.")
+    def cli(*args):
+        return subprocess.check_output(["lan-mouse", "cli", *args], text=True,
+                                       stderr=subprocess.DEVNULL, timeout=2)
+    def lookup():
+        records = re.findall(r"^id (\d+): .*? \((left|right|top|bottom)\) active: (true|false), ips: (.*)$",
+                             cli("list"), re.M | re.I)
+        hits = [row for row in records if peer in re.findall(r"(?<![\w.:])\d+(?:\.\d+){3}(?![\w.])", row[3])]
+        if len(hits) != 1:
+            raise ValueError("Añade la IP de la AIO una sola vez en Lan Mouse de la laptop.")
+        handle, before, active, _ = hits[0]
+        if active.lower() != "true":
+            raise ValueError("Activa la conexión de la AIO en Lan Mouse.")
+        if any(h != handle and p.lower() == side and a.lower() == "true" for h, p, a, _ in records):
+            raise ValueError("Ese borde ya lo usa otra conexión.")
+        return handle, before.lower()
+    try:
+        handle, current = lookup()
+        if side is None:
+            return dict(side=current, note="AIO · " + SIDES[current])
+        if current != side:
+            cli("set-position", handle, side)
+            if lookup() != (handle, side):
+                raise ValueError("Comprueba el cambio en Lan Mouse.")
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ValueError("Abre Lan Mouse en la laptop y vuelve a elegir el lado.") from e
+    try:
+        saved = mouse_profile(peer, side, update=True)
+    except OSError:
+        saved = False
+    return dict(side=side, note="AIO · " + SIDES[side] + (" · guardado" if saved else " · solo en esta sesión"))
+
+
+
+def mouse_profile(peer, side, update=False):
     """Configuración voluntaria para un primer arranque de Lan Mouse."""
     if side not in ("left", "right", "top", "bottom"):
         raise ValueError("Lado desconocido.")
@@ -74,6 +118,22 @@ def mouse_profile(peer, side):
                'release_bind = ["KeyA", "KeyS", "KeyD", "KeyF"]\n'
                'port = 4242\n[[clients]]\n'
                f'position = "{side}"\nips = ["{peer}"]\nactivate_on_startup = true\n')
+    if update:
+        if config.is_symlink() or not config.is_file() or config.stat().st_size > 1024:
+            return False
+        old = config.read_bytes()
+        if not any(old == profile.replace(f'position = "{side}"', f'position = "{pos}"').encode()
+                   for pos in SIDES):
+            return False
+        with tempfile.NamedTemporaryFile(dir=config.parent, delete=False) as file:
+            file.write(profile.encode())
+        try:
+            if config.is_symlink() or config.read_bytes() != old:
+                return False
+            os.replace(file.name, config)
+        finally:
+            Path(file.name).unlink(missing_ok=True)
+        return True
     # Apertura exclusiva, sin seguir enlaces ni truncar un archivo existente.
     try:
         fd = os.open(config, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
@@ -96,11 +156,11 @@ def diagnose():
                 pass
     print("Sesión", os.getenv("XDG_SESSION_TYPE", "sin identificar"))
     print("TLS-PSK", "OK" if getattr(ssl, "HAS_PSK", False) else "requiere Python 3.13+ con OpenSSL PSK")
-    for cmd in ("firefox", "lan-mouse", "firewall-cmd", "nmcli", "wayland-info"):
+    for cmd in ("firefox", "lan-mouse", "firewall-cmd", "nmcli", "wayland-info", "wl-paste", "wl-copy"):
         print(cmd, "disponible" if shutil.which(cmd) else "no encontrado")
     if shutil.which("wayland-info") and os.getenv("WAYLAND_DISPLAY"):
         protocols = run("wayland-info")
-        for name in ("zwlr_layer_shell_v1", "zwlr_virtual_pointer_manager_v1", "zwp_virtual_keyboard_manager_v1"):
+        for name in ("zwlr_data_control_manager_v1", "zwlr_layer_shell_v1", "zwlr_virtual_pointer_manager_v1", "zwp_virtual_keyboard_manager_v1"):
             print(name, "OK" if name in protocols else "no anunciado")
     if shutil.which("systemctl"):
         for unit in ("pipewire", "xdg-desktop-portal", "xdg-desktop-portal-gnome"):
@@ -225,7 +285,10 @@ def monitor():
 
 
 class Session:
-    def __init__(self, role):
+    def __init__(self, role, peer=None):
+        self.peer = peer
+        self.clip = Clipboard(role)
+        self.moving = threading.Lock()
         self.role = role
         self.token = secrets.token_urlsafe(32)
         self.tx, self.rx = queue.Queue(16), queue.Queue(16)
@@ -249,6 +312,21 @@ class Session:
         if packet.get("event") is not None:
             self.rx.put_nowait(validate(packet["event"]))
 
+    def write_packet(self, sock):
+        packet = self.payload()
+        data = self.clip.outgoing(packet)
+        sock.sendall(json.dumps(packet).encode() + b"\n")
+        if data:
+            sock.sendall(data)
+
+    def read_packet(self, stream):
+        line = stream.readline(LIMIT + 1)
+        if not line or len(line) > LIMIT or not line.endswith(b"\n"):
+            raise ValueError("Fin del enlace.")
+        packet = json.loads(line)
+        self.incoming(packet)
+        self.clip.receive(packet, stream)
+
     def exchange(self, sock):
         # Un solo hilo toca el socket TLS. Nunca acepta comandos, rutas ni archivos.
         next_sample = 0
@@ -262,16 +340,19 @@ class Session:
                     if self.role == "aio" and now >= next_sample:
                         self.ram = monitor()
                         next_sample = now + 5
-                    sock.sendall(json.dumps(self.payload()).encode() + b"\n")
-                    line = stream.readline(LIMIT + 1)
-                    if not line or len(line) > LIMIT:
-                        break
-                    self.incoming(json.loads(line))
-                    self.stop.wait(.35)
+                    # Turnos para evitar que dos capturas grandes saturen ambos búferes.
+                    if self.role == "aio":
+                        self.read_packet(stream)
+                        self.write_packet(sock)
+                    else:
+                        self.write_packet(sock)
+                        self.read_packet(stream)
+                        self.stop.wait(.25)
         except (OSError, ValueError, queue.Full, RecursionError):
             print("Se interrumpió el enlace.")
         finally:
             self.stop.set()
+            self.clip.enable(False)
 
 
 def validate(msg):
@@ -321,6 +402,28 @@ class Panel(BaseHTTPRequestHandler):
             body = self.rfile.read(size)
             if self.path == "/end":
                 session.stop.set()
+                session.clip.enable(False)
+            elif session.stop.is_set() and self.path != "/poll":
+                return self.send(b"{}", code=410)
+            elif self.path in ("/position", "/clipboard"):
+                args = json.loads(body)
+                if not isinstance(args, dict):
+                    raise ValueError()
+                if self.path == "/position":
+                    if session.role != "laptop" or not session.peer:
+                        return self.send(b"{}", code=403)
+                    with session.moving:
+                        try:
+                            info = position(session.peer, args.get("side"))
+                        except ValueError as e:
+                            info = dict(note=str(e))
+                else:
+                    with session.clip.lock:
+                        if session.stop.is_set():
+                            return self.send(b"{}", code=410)
+                        session.clip.enable(args.get("enabled"))
+                        info = session.clip.status()
+                return self.send(json.dumps(info).encode())
             elif self.path == "/signal":
                 session.tx.put_nowait(validate(json.loads(body)))
             elif self.path == "/poll":
@@ -330,7 +433,7 @@ class Panel(BaseHTTPRequestHandler):
                 except queue.Empty:
                     item = None
                 return self.send(json.dumps(dict(role=session.role, event=item, ram=session.ram,
-                                                closed=session.stop.is_set())).encode())
+                                                clip=session.clip.status(), closed=session.stop.is_set())).encode())
             else:
                 return self.send(b"{}", code=404)
         except (ValueError, queue.Full, RecursionError):
@@ -361,7 +464,7 @@ def start(role, peer, local, dev):
         channel = connect(local, peer, key)
     with channel:
         print("Enlace autenticado.", channel.version(), "· Ctrl+C para cerrar.")
-        session = Session(role)
+        session = Session(role, peer)
         httpd, url = panel(session)
         try:
             print("Panel privado, no compartas este enlace:", url, flush=True)
@@ -376,7 +479,7 @@ def start(role, peer, local, dev):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("estado", "aio", "laptop", "raton", "cable"))
+    p.add_argument("action", choices=("estado", "aio", "laptop", "raton", "cable", "posicion"))
     p.add_argument("other", nargs="?", help="IPv4 del otro equipo o rol para cable")
     p.add_argument("interface", nargs="?", help="interfaz Ethernet para cable")
     p.add_argument("--aplicar", action="store_true", help="crear perfil del cable tras confirmar")
@@ -389,6 +492,11 @@ def main():
         if args.other not in ("aio", "laptop") or not args.interface:
             p.error("cable aio|laptop INTERFAZ [--aplicar]")
         return ethernet(args.other, args.interface, args.aplicar)
+    if args.action == "posicion":
+        sides = {v: k for k, v in SIDES.items()}
+        if not args.other or args.interface not in sides or args.aplicar:
+            p.error("posicion IP_AIO izquierda|derecha|arriba|abajo")
+        return print(position(args.other, sides[args.interface])["note"])
     if args.action == "raton" and args.interface not in (None, "left", "right", "top", "bottom"):
         p.error("raton IP [left|right|top|bottom]")
     if not args.other or (args.interface and args.action != "raton") or args.aplicar:
@@ -405,7 +513,10 @@ def main():
                 mouse_profile(peer, args.interface)
         else:
             firewall(peer, local, dev, mouse=True)
-        print(f"En Lan Mouse añade {peer} para controlarlo. Autoriza solo la huella verificada en la otra pantalla.")
+        if args.interface:
+            print("En la laptop, activa la conexión de la AIO y comprueba la huella local.")
+        else:
+            print("En la AIO, autoriza únicamente la huella que ves en la laptop.")
         subprocess.run(["lan-mouse"], check=True)
     else:
         start(args.action, peer, local, dev)

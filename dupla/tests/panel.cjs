@@ -31,14 +31,24 @@ const context = vm.createContext({
   },
   fetch:async(url,opts)=>{
     assert.equal(opts.headers["X-Session"],"test");
+    if(url==="/position")return {ok:true,json:async()=>({side:JSON.parse(opts.body).side||"left",note:"ok"})};
+    if(url==="/clipboard")return {ok:true,json:async()=>({enabled:JSON.parse(opts.body).enabled,note:"ok"})};
     if(url==="/signal")sent.push(JSON.parse(opts.body));
-    return {ok:true,json:async()=>({role:"laptop",ram:33})};
+    return {ok:true,json:async()=>({role:"laptop",ram:33,clip:{enabled:false,note:"ok"}})};
   }
 });
 vm.runInContext(code,context);
 setImmediate(async()=>{
   try{
     vm.runInContext("draw()",context);
+    assert.equal(elements.left["aria-pressed"],"true");
+    await elements.right.onclick();
+    assert.equal(elements.right["aria-pressed"],"true");
+    assert.equal(elements.left["aria-pressed"],"false");
+    await elements.share.onclick();
+    assert.equal(elements.share.textContent,"Pausar");
+    await elements.share.onclick();
+    assert.equal(elements.share.textContent,"Compartir");
     assert.equal(inputs,0);
     assert.equal(sent[0].type,"offer");
     await elements.screen.onclick();
@@ -57,7 +67,10 @@ setImmediate(async()=>{
     assert(tracks.every(t=>!t.enabled));
     manual=false;
     await elements.mic.onclick();
+    vm.runInContext("stopMedia()",context);
+    assert.equal(elements.share.disabled,false);
     elements.exit.onclick();
+    assert.equal(elements.share.disabled,true);
     assert(tracks.every(t=>!t.enabled));
     assert.equal(elements.mic.disabled,true);
     console.log("OK · inicio, pantalla, cámara, micrófono, parada, permiso tardío y cierre");

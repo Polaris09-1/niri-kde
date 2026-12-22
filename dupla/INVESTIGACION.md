@@ -18,9 +18,17 @@ Se comprueban los protocolos anunciados con wayland-info. Es una señal de compa
 
 - El servidor TCP se enlaza a la dirección elegida por la ruta local y solo considera conexiones de la otra IPv4. Usa [TLS 1.3 con PSK de Python y OpenSSL](https://docs.python.org/3/library/ssl.html#ssl.SSLContext.set_psk_server_callback) con 16 bytes aleatorios nuevos por sesión. No se guardan las claves en el perfil ni se pasan por la línea de comandos. Quien tenga la clave y acceso desde la IP permitida puede emparejarse. Protege ambas terminales y su historial visible.
 - El panel en 127.0.0.1 usa puerto aleatorio, secreto efímero en fragmento, cabecera de sesión y validación de origen y de Host. Se debe confiar en las aplicaciones locales y en el perfil del navegador. No se debe reenviar el enlace.
-- Solo se intercambian las señales de negociación, el estado declarado de las fuentes y el porcentaje de RAM del monitor local cuando está disponible. Los mensajes no pueden iniciar cámara, micrófono, shell ni lecturas de archivos. Cerrar la sesión detiene las pistas cuando el navegador procesa el cierre. Usa los indicadores nativos para comprobarlo.
+- Además del portapapeles opcional se intercambian las señales de negociación, el estado declarado de las fuentes y el porcentaje de RAM del monitor local cuando está disponible. Los mensajes no pueden iniciar cámara, micrófono, shell ni lecturas de archivos. Cerrar la sesión detiene las pistas cuando el navegador procesa el cierre. Usa los indicadores nativos para comprobarlo.
 - El canal del mouse tiene su propia autorización y ciclo de vida. Las [reglas de firewalld](https://firewalld.org/documentation/man-pages/firewall-cmd.html) se limitan a un origen, destino, puerto y tiempo. No se crean reglas permanentes.
 - El perfil directo usa [NetworkManager](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html) con IPv4 manual y never-default. No activa encaminamiento ni comparte el Wi-Fi. El filtro de rutas es conservador y debe repetirse si cambia la VPN.
+
+## Portapapeles y energía
+
+[wl-clipboard](https://man.archlinux.org/man/wl-clipboard.1) permite observar nuevas selecciones bajo Wayland. Cada equipo solicita el envío y la recepción desde su propio panel. Se descarta la oferta inicial y se filtran estados sensibles y tipos de archivos. Las aplicaciones no siempre marcan sus secretos. No se escribe el contenido en disco desde Dupla. El destino y su gestor local de historial pueden conservarlo.
+
+El socket TLS lleva una cabecera JSON por turno y, si se activó el intercambio, los bytes de una copia de tamaño limitado. Las activaciones tienen identificadores nuevos para invalidar copias en tránsito al pausar. Un contador lógico con desempate por rol y una huella en memoria evitan conflictos y rebotes. El navegador solo recibe el estado del portapapeles. El cambio de borde invoca localmente la [CLI de Lan Mouse](https://github.com/feschber/lan-mouse/blob/main/lan-mouse-cli/src/lib.rs) desde la laptop.
+
+El controlador de bloqueo en Quickshell usa un IdleMonitor independiente para el tiempo de pantalla. El cambio de modo no modifica la duración del bloqueo ni la de suspensión.
 
 ## Verificación
 
@@ -29,9 +37,10 @@ Desde la carpeta dupla, ejecuta:
 ```bash
 python -B -m unittest discover -s tests -v
 node tests/panel.cjs
+node tests/energia.cjs
 ```
 
-Node solo se utiliza para las pruebas. En desarrollo se probaron dos direcciones de loopback con TLS real, rechazo de claves distintas, intercambio de mensajes, límites del panel HTTP, filtrado de métricas, errores de rutas, perfiles de cable simulados y conservación de la configuración anterior de Lan Mouse. La prueba JavaScript usa dobles de WebRTC. No mide calidad, latencia, rendimiento ni gasto de RAM en los equipos físicos.
+Node solo se utiliza para las pruebas. En desarrollo se probaron dos direcciones de loopback con TLS real, rechazo de claves distintas, intercambio de mensajes, límites del panel HTTP, filtrado de métricas, errores de rutas, perfiles de cable simulados y conservación de la configuración anterior de Lan Mouse. La prueba del portapapeles usa TLS real y simula las selecciones de Wayland. JavaScript usa dobles de WebRTC y ejecuta la lógica de tiempos extraída del QML. Falta validar la integración con dos escritorios físicos. No mide calidad, latencia, rendimiento ni gasto de RAM en los equipos físicos.
 
 ### Lista de comprobación en dos sesiones reales
 

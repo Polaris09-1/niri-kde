@@ -5,6 +5,20 @@
 <link rel="stylesheet" href="/panel.css">
 <main>
   <header><strong><i></i> Dupla</strong><span id="role">Enlace local</span><span id="ram"></span><button id="exit">Desconectar</button></header>
+  <div class="tools">
+    <article id="layout" hidden>
+      <div><strong>Posición de la AIO</strong><p>Elige por dónde sale el puntero de la laptop.</p><small role="status" id="where"></small></div>
+      <div class="edges" role="group" aria-label="Borde de la laptop">
+        <button id="top">↑ Arriba</button><button id="left">← Izquierda</button>
+        <span>Laptop</span><button id="right">Derecha →</button><button id="bottom">↓ Abajo</button>
+      </div>
+    </article>
+    <article>
+      <div><strong>Portapapeles</strong><p>Activa en ambos para compartir texto y capturas nuevos. Pausa antes de copiar datos privados.</p>
+      <small id="sharing" role="status">En pausa</small></div>
+      <button id="share" aria-pressed="false" disabled>Compartir</button>
+    </article>
+  </div>
   <section id="stage">
     <video id="remote" autoplay playsinline muted></video>
     <div id="idle"><div class="mark"><b></b><b></b></div><h1 id="status">Conectando…</h1><p id="hint">Los permisos de cámara, micrófono y pantalla se piden por separado.</p></div>
@@ -12,7 +26,7 @@
     <aside><span id="incoming"></span> <button id="listen" disabled>Escuchar</button><button id="full" disabled>Pantalla completa</button></aside>
   </section>
   <footer><div><strong>Desde este equipo</strong><small id="local">Sin compartir</small></div>
-  <button id="screen" disabled>Compartir ventana</button><button id="camera" disabled>Cámara</button><button id="mic" disabled>Micrófono</button><button id="stop" disabled>Detener todo</button></footer>
+  <button id="screen" disabled>Compartir ventana</button><button id="camera" disabled>Cámara</button><button id="mic" disabled>Micrófono</button><button id="stop" disabled>Detener audio y vídeo</button></footer>
   <p id="notice" role="status">Para ver Friday en la otra pantalla, comparte solo su ventana. Usa auriculares si activas el audio.</p>
 </main>
 <script src="/panel.js"></script>

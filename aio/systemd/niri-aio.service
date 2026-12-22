@@ -1,0 +1,27 @@
+[Unit]
+Description=Monitor AIO local infrastructure monitor
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/niri-aio/aio.py
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=128M
+CPUQuota=20%
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

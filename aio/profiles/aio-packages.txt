@@ -1,0 +1,7 @@
+# Herramientas e integración para la AIO Intel
+git python curl sudo unzip openssh ethtool iperf3 smartmontools lm_sensors
+zram-generator mesa intel-media-driver libva-utils vulkan-intel
+v4l-utils pipewire-alsa lan-mouse xwayland-satellite xorg-xwayland
+# Componentes usados por los paneles y el dock del escritorio
+dolphin filelight firefox xdg-utils xdg-user-dirs upower udisks2 polkit libnotify
+tesseract tesseract-data-spa tesseract-data-eng fwupd

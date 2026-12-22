@@ -1,0 +1,48 @@
+--- a/home/.local/bin/fondo-arrancar.sh
++++ b/home/.local/bin/fondo-arrancar.sh
+@@ -1,23 +1,7 @@
+ #!/usr/bin/env bash
+-# Arranca el módulo "fondo" de Quickshell con decodificación de vídeo por hardware (VA-API)
+-# en la Radeon. Si la Radeon no es el primer nodo de render (aquí renderD128 = NVIDIA/nouveau),
+-# carga redirigir-render.so para que FFmpeg abra la Radeon en su lugar.
+-# Uso: fondo-arrancar.sh [módulo]   (lo llama niri al iniciar sesión; módulo = fondo por defecto)
+-#      fondo-arrancar.sh galeria   → la galería, para su vista previa de vídeo (la lanza galeria-abrir.sh)
+-#      pkill -f -- '-c fondo$'; setsid ~/.local/bin/fondo-arrancar.sh &   (reiniciarlo a mano)
+-SO="$HOME/.local/lib/fondo/redirigir-render.so"
+-primero="" ; amd=""
+-for n in /dev/dri/renderD*; do
+-    [ -e "$n" ] || continue
+-    [ -z "$primero" ] && primero="$n"
+-    drv="$(basename "$(readlink -f "/sys/class/drm/$(basename "$n")/device/driver")")"
+-    [ "$drv" = amdgpu ] && [ -z "$amd" ] && amd="$n"
+-done
++# AIO Intel. Dejar que VA-API elija el controlador disponible para cada sesión.
++# El perfil no precarga bibliotecas de la portátil ni cambia variables globales.
++unset LIBVA_DRIVER_NAME
+ export QT_FFMPEG_DECODING_HW_DEVICE_TYPES=vaapi
+-export LIBVA_DRIVER_NAME=radeonsi
+-if [ -n "$amd" ] && [ "$amd" != "$primero" ] && [ -f "$SO" ]; then
+-    export FONDO_RENDER_DESDE="$primero" FONDO_RENDER_HASTA="$amd"
+-    export LD_PRELOAD="$SO${LD_PRELOAD:+:$LD_PRELOAD}"
+-fi
+ # fondo y galería solo decodifican. Sin esto, Qt prueba al crear el primer MediaPlayer todos los codificadores
+ # por hardware (vdpau, cuda, vaapi, qsv, vulkan): ~225 ms al arrancar y un contexto CUDA en la NVIDIA.
+--- a/home/.local/bin/fondo-optimizar.sh
++++ b/home/.local/bin/fondo-optimizar.sh
+@@ -2,5 +2,5 @@
+ # fondo-optimizar.sh <vídeo> <ancho> <alto> <fps>
+ # Crea (una sola vez) una copia del vídeo para usar de fondo: recortada y escalada al tamaño
+-# de la pantalla y limitada a <fps>, en H.264 (lo decodifica la Radeon por VA-API), sin audio.
++# de la pantalla y limitada a <fps>, en H.264 (lo decodifica la gráfica Intel por VA-API), sin audio.
+ # El original no se toca. Caché: ~/.cache/fondo/optimizados/<md5 ruta>-<ancho>x<alto>-<fps>.mp4
+ # Salida (una línea por evento; la leen fondo, galeria, bloqueo y fondo-login.sh):
+@@ -39,5 +39,7 @@
+-    # Nodo de render de la Radeon, buscado por su driver (el orden de renderD* cambia según los drivers)
++    # Nodo de render de la gráfica Intel, buscado por su driver (el orden de renderD* cambia según los drivers)
+     RENDER=""
+     for n in /dev/dri/renderD*; do
+-        [ "$(basename "$(readlink -f "/sys/class/drm/$(basename "$n")/device/driver")")" = amdgpu ] && { RENDER="$n"; break; }
++        [ -r "$n" ] && [ -w "$n" ] || continue
++        driver="$(readlink -f "/sys/class/drm/$(basename "$n")/device/driver" 2>/dev/null)" || continue
++        case "${driver##*/}" in i915|xe) RENDER="$n"; break ;; esac
+     done

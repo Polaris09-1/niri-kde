@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Monitor AIO
+Comment=Consultar la memoria, la carga y el almacenamiento de la All-in-One
+Exec=xdg-open http://127.0.0.1:8765/
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Terminal=false

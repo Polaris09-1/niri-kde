@@ -1,13 +1,13 @@
 # niri-kde
 
-Mi escritorio en **Arch Linux** con [niri](https://github.com/niri-wm/niri) (gestor de ventanas en
+Escritorio para **Arch Linux** con [niri](https://github.com/niri-wm/niri) (gestor de ventanas en
 columnas desplazables) y una interfaz propia hecha con [Quickshell](https://quickshell.org): barra
 superior en islas, dock, cajón de aplicaciones, portapapeles, galería de fondos con vídeo y
 transiciones, escritorio personalizable con widgets, avisos, OSD y pantalla de bloqueo. Todo toma sus colores del fondo de pantalla con
 [matugen](https://github.com/InioX/matugen): la interfaz, las apps GTK y Qt/KDE, la terminal, niri y
 la pantalla de inicio de sesión.
 
-Pensado para usarse **sin terminal**: casi todo tiene su panel.
+[**Instalar la edición AIO Intel 0.4.0**](aio/README.md) · [Instalación original](#instalación) · [Atajos](#atajos)
 
 ![Escritorio](capturas/escritorio.jpg)
 
@@ -20,6 +20,21 @@ Pensado para usarse **sin terminal**: casi todo tiene su panel.
 | ![Bloqueo](capturas/bloqueo.jpg) | ![OSD](capturas/osd.png) |
 
 > Los fondos de las capturas no se incluyen en el repositorio (son de sus autores). El clima, los recordatorios, la música, los avisos y los nombres muestran datos de ejemplo.
+
+## [Edición AIO Intel 0.4.0](aio/README.md)
+
+**Para una instalación nueva con gráfica Intel integrada, empieza por [la guía AIO](aio/README.md#instalación).** Incluye los fondos animados con aceleración de vídeo cuando está disponible, SDDM y un monitor local de recursos. Puedes usar el escritorio sin una GPU dedicada.
+
+| Requisitos básicos | Referencia |
+| --- | --- |
+| Sistema | Arch Linux x86_64, systemd, Internet y cuenta con sudo |
+| Gráfica | Intel compatible con Wayland y controlador i915 o xe |
+| Memoria | 8 GB probados en la versión base. Se sugieren 16 GB para multitarea intensa. |
+| Disco | Reserva orientativa de 20 GiB libres tras instalar Arch, más espacio para los fondos. |
+
+En un equipo de 8 GB con Intel UHD 750, el fondo animado se vio fluido con un **33 % de RAM total en uso** en una lectura puntual. El resultado varía según el vídeo y las aplicaciones abiertas.
+
+Para otros equipos o si ya personalizaste tu sesión, consulta la [instalación original](#instalación). Elige una sola de las dos opciones.
 
 ## Qué incluye
 
@@ -66,7 +81,7 @@ Además:
 
 ## Instalación
 
-Requisitos: Arch Linux. **Todo viene de los repositorios oficiales**, no hace falta el AUR.
+Esta es la instalación original para Arch Linux. Los paquetes proceden de los repositorios oficiales. Para el perfil Intel en un equipo nuevo, sigue únicamente la [guía AIO](aio/README.md).
 
 ```bash
 git clone https://github.com/Polaris09-1/niri-kde.git
@@ -163,6 +178,7 @@ y los nombres de tus vídeos se quedan en tu equipo.
 
 ```
 niri-kde/
+├── aio/                    perfil Intel, pruebas y monitor local
 ├── install.sh              instalador (con --simular y respaldo previo)
 ├── sincronizar.sh          sistema → repositorio
 ├── revisar-privacidad.sh   busca datos privados antes de subir

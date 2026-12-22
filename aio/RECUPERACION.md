@@ -1,0 +1,10 @@
+# Recuperación de la sesión
+
+- Antes de la primera instalación, si ya hay una configuración de Niri, Quickshell, Matugen o SDDM en la AIO, la preparación se detiene. Comprueba a qué usuario pertenece y conserva una copia fuera del equipo. No quites la protección para forzar una instalación en otro equipo.
+- El instalador del escritorio respalda las rutas que reemplaza en ~/respaldos-limpieza/. La AIO también guarda una copia del .bashrc previo si existía, la simulación y el registro de copia en ~/.local/state/niri-aio/. La instalación de paquetes y temas no es una transacción reversible completa.
+- Si falla la descarga, revisa Internet, DNS, espacio y hora. Los dos repositorios y los parches se comprueban antes de la transacción de paquetes. No sustituyas las revisiones por main a ciegas.
+- Si hubo una interrupción después de copiar archivos, revisa los registros y los directorios creados antes de reintentar. Si aún no existe installed, la protección frente a configuraciones previas puede detener el segundo intento. No borres a ciegas archivos ni inventes la marca de instalación.
+- Si la sesión gráfica falla, pasa a una consola con Ctrl+Alt+F3, inicia sesión y ejecuta `niri validate`, `systemctl status sddm`, `journalctl -b -u sddm --no-pager` y `journalctl --user -b -u niri --no-pager`. Para probar la sesión desde una consola sin otro compositor activo usa `niri-session`.
+- Si el problema se limita al tema, confirma que /etc/sddm.conf.d/theme.conf corresponde a la instalación de Monitor AIO. Puedes renombrar ese único archivo con `sudo mv -n /etc/sddm.conf.d/theme.conf /etc/sddm.conf.d/theme.conf.respaldo` y reiniciar cuando no haya trabajo pendiente. Para restaurarlo, invierte las rutas con mv -n.
+- Si no deseas el monitor, `sudo systemctl disable --now niri-aio.service` lo detiene sin afectar la sesión. Para activarlo, usa `sudo systemctl enable --now niri-aio.service`.
+- El servidor queda disponible cuando el sistema está encendido y despierto. Si usaste LUKS, el desbloqueo de arranque precede a todos los servicios.

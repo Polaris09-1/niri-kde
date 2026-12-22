@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dupla · Niri</title>
+<link rel="stylesheet" href="/panel.css">
+<main>
+  <header><strong><i></i> Dupla</strong><span id="role">Enlace local</span><span id="ram"></span><button id="exit">Desconectar</button></header>
+  <section id="stage">
+    <video id="remote" autoplay playsinline muted></video>
+    <div id="idle"><div class="mark"><b></b><b></b></div><h1 id="status">Conectando…</h1><p id="hint">Los permisos de cámara, micrófono y pantalla se piden por separado.</p></div>
+    <video id="preview" muted autoplay playsinline hidden></video>
+    <aside><span id="incoming"></span> <button id="listen" disabled>Escuchar</button><button id="full" disabled>Pantalla completa</button></aside>
+  </section>
+  <footer><div><strong>Desde este equipo</strong><small id="local">Sin compartir</small></div>
+  <button id="screen" disabled>Compartir ventana</button><button id="camera" disabled>Cámara</button><button id="mic" disabled>Micrófono</button><button id="stop" disabled>Detener todo</button></footer>
+  <p id="notice" role="status">Para ver Friday en la otra pantalla, comparte solo su ventana. Usa auriculares si activas el audio.</p>
+</main>
+<script src="/panel.js"></script>
+</html>

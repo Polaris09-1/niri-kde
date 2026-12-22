@@ -2,6 +2,10 @@
 
 El escritorio en columnas de [niri-kde](../README.md) para una instalación nueva de Arch Linux con gráfica Intel. Incluye la barra, el dock, los widgets, el selector de idioma, la galería de imágenes y vídeo, los colores de Matugen y la pantalla de inicio de sesión de SDDM. El monitor de recursos funciona como un servicio local independiente.
 
+## Conectar con una laptop
+
+[Dupla](../dupla/README.md) permite compartir una ventana, audio y cámara de forma voluntaria, además de preparar Lan Mouse. Es un complemento experimental para dos sesiones ya instaladas. No hace falta reinstalar el escritorio.
+
 ## Requisitos básicos
 
 | Componente | Para empezar |

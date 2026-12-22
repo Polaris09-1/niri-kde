@@ -1,0 +1,96 @@
+# Dupla · conexión local entre dos equipos con Niri
+
+Versión experimental para Arch Linux. La AIO y la laptop conservan sus sesiones. Puedes usar el mouse de la laptop en la AIO, compartir una ventana en directo y enviar imagen o voz en sentido contrario. El monitor de recursos de la AIO puede funcionar sin la laptop. **Cada función se inicia a petición**.
+
+## 1. Preparar los dos equipos
+
+Desde cada escritorio, abre una terminal. Usa una red local de confianza que permita comunicaciones entre clientes. Antes de actualizar Arch, revisa sus [avisos](https://archlinux.org/news/).
+
+```bash
+sudo pacman -Syu --needed git python iproute2 lan-mouse firefox wayland-utils
+git clone --depth 1 https://github.com/Polaris09-1/niri-kde.git ~/niri-dupla
+cd ~/niri-dupla/dupla
+python dupla.py estado
+```
+
+Si esa copia ya existe, actualízala con `git -C ~/niri-dupla pull --ff-only`. No ejecutes de nuevo los instaladores del escritorio. En cada terminal nueva, entra en `~/niri-dupla/dupla`. No uses sudo para ejecutar Python.
+
+Apunta la IPv4 Wi-Fi de cada equipo. Sustituye `IP_AIO` e `IP_LAPTOP` en los ejemplos por esas direcciones. Evita las de VPN, Docker o máquinas virtuales. Mantén el teclado y el mouse físicos al alcance.
+
+## 2. Pasar el mouse y el teclado
+
+Cierra otras instancias de Lan Mouse. En la **AIO**, ejecuta primero:
+
+```bash
+python dupla.py raton IP_LAPTOP
+```
+
+En la **laptop**, si la AIO está a la derecha, ejecuta:
+
+```bash
+python dupla.py raton IP_AIO right
+```
+
+- Cambia `right` por `left`, `top` o `bottom` según la posición física. Aceptar la creación del perfil hace que ese borde se active cada vez que abras Lan Mouse. El archivo solo se crea si aún no existe. Con un perfil previo, usa **Add** en la laptop, pon la IP de la AIO, elige el borde y activa el cliente.
+- En **General** de la laptop, consulta la huella. En la AIO, en **Incoming Connections → Authorize**, autoriza únicamente la huella exacta de la laptop que tienes delante. La IP por sí sola no identifica al otro equipo.
+- Cruza el borde con el mouse. Con el perfil creado aquí, pulsa **A + S + D + F** simultáneamente en la laptop para recuperar el puntero. Si usas un perfil previo, comprueba su combinación de liberación. Prueba el retorno y los modificadores en un editor vacío antes de trabajar.
+- Para apagar el control, desactiva el cliente y sal de Lan Mouse en ambos equipos. Revoca la huella en la AIO cuando dejes de confiar en el emisor. Cerrar el panel de vídeo no cierra Lan Mouse. Detén el control antes de bloquear la sesión o introducir datos sensibles.
+- El perfil creado se guarda en `$XDG_CONFIG_HOME/lan-mouse/config.toml` o `~/.config/lan-mouse/config.toml`. Si cambias de IP, actualízala en Lan Mouse y en tu perfil. Para revertir, renombra únicamente el archivo que hayas creado con esta herramienta.
+
+## 3. Ver una ventana, la cámara o escuchar el micrófono
+
+Usa otra terminal en cada equipo. El panel requiere Python 3.13 o posterior con `ssl.HAS_PSK`, navegador actual y una sesión gráfica. Primero, en la **AIO**:
+
+```bash
+cd ~/niri-dupla/dupla
+python dupla.py aio IP_LAPTOP
+```
+
+En la **laptop**:
+
+```bash
+cd ~/niri-dupla/dupla
+python dupla.py laptop IP_AIO
+```
+
+Transcribe en la laptop los ocho grupos de cuatro caracteres de la AIO. Los espacios se admiten. La entrada permanece oculta. No envíes la clave ni los enlaces privados por chat. La invitación dura cinco minutos y se cierra al aceptar un par.
+
+Se abrirá un panel en cada navegador. Si no se abre, copia la URL privada en Firefox en la misma máquina. Al recargar o cerrar el panel, reinicia la sesión desde ambas terminales.
+
+| Acción | Dónde |
+| --- | --- |
+| Mostrar Friday u otra aplicación | En la laptop pulsa **Compartir ventana** y elige solo esa ventana en el selector de Niri. En la AIO pulsa **Pantalla completa**. |
+| Enviar la cámara de la AIO | En la AIO pulsa **Cámara** y acepta el permiso del navegador. La cámara reemplaza el vídeo enviado desde ese equipo. |
+| Enviar la voz de la AIO | Pulsa **Micrófono** en la AIO y **Escuchar** en la laptop. Usa auriculares para evitar eco. |
+| Dejar de compartir localmente | Pulsa **Detener todo** en el equipo que transmite. Para terminar ambos sentidos pulsa **Desconectar** y comprueba el indicador del navegador. |
+
+Si ya está activo el monitor local compatible en el puerto 8765, la laptop recibe el porcentaje de RAM de la AIO durante la sesión. No se comparte el nombre de equipo. La sesión no inicia servicios remotos, no graba archivos y no transmite audio del sistema.
+
+**Alcance.** Compartir una ventana no crea un escritorio extendido ni traslada el proceso. Para ver Friday desde la laptop, su ventana debe permanecer abierta allí. La cámara y el micrófono se reproducen en el navegador del otro equipo. Aún no son dispositivos virtuales para otras aplicaciones ni entradas del núcleo de un asistente. La sesión multimedia requiere ambos equipos encendidos.
+
+## 4. Cable directo opcional
+
+Conecta los puertos Ethernet con un latiguillo RJ45 Cat 6 recto. Conserva el Wi-Fi. Consulta `nmcli device status` en cada equipo y sustituye `INTERFAZ` por el nombre real de su Ethernet. Antes de activar, revisa que la interfaz esté libre y que ninguna ruta ni VPN utilice la subred propuesta. Si NetworkManager ya conectó un perfil, comprueba su uso antes de desconectarlo.
+
+```bash
+# Solo en la AIO
+python dupla.py cable aio INTERFAZ
+python dupla.py cable aio INTERFAZ --aplicar
+
+# Solo en la laptop
+python dupla.py cable laptop INTERFAZ
+python dupla.py cable laptop INTERFAZ --aplicar
+```
+
+El primer comando muestra el plan. El segundo pide escribir `CABLE`. La AIO queda en `10.77.0.2/30` y la laptop en `10.77.0.1/30`. No hay puerta de enlace, DNS nuevo ni puente con Internet. Comprueba `ip route`, `ping -c 3 IP_DEL_OTRO` y `ping -c 3 archlinux.org`. Reinicia el emparejamiento con las IP del cable. El navegador elige por ICE la ruta multimedia y puede utilizar otra interfaz local activa.
+
+El perfil es manual. En otra sesión usa `nmcli connection up niri-direct-aio` o `nmcli connection up niri-direct-laptop`. Para retirarlo, usa `nmcli connection down NOMBRE` y después `nmcli connection delete NOMBRE` solo para el perfil que creaste.
+
+## Si algo falla
+
+- Si no hay enlace, comprueba que ambos equipos estén en la misma subred, sin aislamiento de clientes. No abras puertos en el router ni desactives el cortafuegos.
+- Si se detecta firewalld, la AIO pregunta antes de solicitar mediante sudo una regla temporal para la pareja de direcciones. TCP 48765 permite el emparejamiento durante cinco minutos. UDP 4242 permite Lan Mouse durante una hora. Las reglas expiran por tiempo, no al salir. Para otra sesión puedes repetir los comandos. Otros cortafuegos requieren revisión manual.
+- Para pantalla negra o selector ausente revisa `systemctl --user status pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-gnome`. Un portal inactivo puede iniciarse cuando se solicita. Si la negociación de medios falla, revisa permisos, mDNS y las políticas UDP. No se abren rangos de puertos automáticamente.
+- Si hay un error de permisos de entrada, comprueba los protocolos indicados por `estado`. No ejecutes Lan Mouse con sudo ni cambies los permisos globales de los dispositivos de entrada.
+
+[Fuentes, diseño y pruebas](INVESTIGACION.md)

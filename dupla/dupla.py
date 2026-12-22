@@ -41,27 +41,50 @@ def private(value):
 
 
 def interfaces():
-    return json.loads(run("ip", "-j", "address", "show", "up"))
+    # Algunas salidas de iproute2 contienen {} entre interfaces activas.
+    rows = json.loads(run("ip", "-j", "address", "show", "up"))
+    if not isinstance(rows,list):
+        raise ValueError("La lista de interfaces no tiene el formato esperado.")
+    result = []
+    for row in rows:
+        if not isinstance(row,dict):
+            continue
+        name = row.get("ifname")
+        if not isinstance(name,str) or not re.fullmatch(r"[\w.-]+",name) or name in (".",".."):
+            continue
+        addresses = row.get("addr_info")
+        if not isinstance(addresses,list):
+            continue
+        valid = [a for a in addresses if isinstance(a,dict) and isinstance(a.get("local"),str)]
+        if valid:
+            result.append(dict(row,addr_info=valid))
+    return result
 
 
 def route(peer):
     dest = private(peer)
-    info = json.loads(run("ip", "-j", "-4", "route", "get", dest))[0]
-    dev = info.get("dev", "")
-    if info.get("gateway") or dev == "lo" or not re.fullmatch(r"[\w.-]+", dev):
+    routes = json.loads(run("ip", "-j", "-4", "route", "get", dest))
+    if not isinstance(routes,list):
+        raise ValueError("No hay una ruta IPv4 disponible.")
+    info = next((row for row in routes if isinstance(row,dict) and row), {})
+    dev = info.get("dev")
+    if (info.get("gateway") or not isinstance(dev,str) or dev in ("lo",".","..")
+            or not re.fullmatch(r"[\w.-]+",dev)):
         raise ValueError("Usa otro equipo de la misma red sin puerta de enlace intermedia.")
     local = private(info.get("prefsrc", ""))
     for interface in interfaces():
-        if interface["ifname"] != dev or interface.get("link_type") != "ether":
+        if interface.get("ifname") != dev or interface.get("link_type") != "ether":
             continue
-        for addr in interface["addr_info"]:
-            if addr.get("local") != local:
+        for addr in interface.get("addr_info",[]):
+            prefix = addr.get("prefixlen")
+            if addr.get("local") != local or type(prefix) is not int or not 0 <= prefix <= 32:
                 continue
-            net = ipaddress.ip_interface(f"{local}/{addr['prefixlen']}").network
+            net = ipaddress.ip_interface(f"{local}/{prefix}").network
             target = ipaddress.ip_address(dest)
             if target in net and dest != local and target not in (net.network_address, net.broadcast_address):
                 return local, dev
     raise ValueError("No encuentro una ruta local directa por Wi-Fi o Ethernet.")
+
 
 
 SIDES = {"left": "izquierda", "right": "derecha", "top": "arriba", "bottom": "abajo"}

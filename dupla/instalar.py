@@ -1,6 +1,7 @@
 """Crea un acceso en el menú del usuario. La instalación sigue al repositorio local."""
 from pathlib import Path
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -11,11 +12,13 @@ def desktop(directory):
     folder = str(directory)
     if any(c in folder for c in ('\n','\r','"','%','\\','$','\x60')):
         raise ValueError("Guarda Dupla en una ruta sin símbolos especiales.")
+    script = f"{folder}/escritorio.py"
+    command = script if re.fullmatch(r"[a-zA-Z0-9_./+-]+",script) else f'"{script}"'
     return f"""[Desktop Entry]
 Type=Application
 Name=Dupla
 Comment=Comparte teclado, mouse, portapapeles y pantalla entre dos escritorios Niri
-Exec=/usr/bin/python3 -B "{folder}/escritorio.py"
+Exec=/usr/bin/python3 -B {command}
 Icon={folder}/marca.svg
 Terminal=false
 Categories=Network;

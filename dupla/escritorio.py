@@ -1,4 +1,7 @@
 """Punto de entrada de Dupla desde el menú de aplicaciones."""
+import argparse
+import shlex
+import sys
 import json
 import os
 from pathlib import Path
@@ -18,8 +21,8 @@ import dupla as d
 def addresses():
     result = []
     for net in d.interfaces():
-        name = net["ifname"]
-        if not (Path("/sys/class/net")/name/"device").exists():
+        name = net.get("ifname")
+        if not name or not (Path("/sys/class/net")/name/"device").exists():
             continue
         for addr in net.get("addr_info", []):
             try:
@@ -47,6 +50,7 @@ class Hub:
     def __init__(self):
         self.token = secrets.token_urlsafe(32)
         self.dead = threading.Event()
+        self.loaded = threading.Event()
         self.guard = threading.RLock()
         self.stage = "idle"
         self.note = self.pin = ""
@@ -54,6 +58,7 @@ class Hub:
             self.ips = addresses()
         except (OSError,ValueError,subprocess.SubprocessError):
             self.ips = []
+        if not self.ips:
             self.note = "Revisa tu conexión Wi-Fi o Ethernet y vuelve a abrir Dupla."
         self.last = time.monotonic()
         self.session = None
@@ -180,17 +185,72 @@ class Home(d.Panel):
                 raise ValueError()
             if self.path == "/begin":
                 hub.begin(req)
-            if self.path == "/cancel" and not hub.session:
-                hub.close()
+            if self.path == "/status":
+                hub.loaded.set()
             result = hub.status()
         except (ValueError,RecursionError) as exc:
             result = dict(stage="error",note=str(exc) or "Datos inválidos.")
-        return self.send(json.dumps(result).encode())
+        try:
+            self.send(json.dumps(result).encode())
+        finally:
+            if self.path == "/cancel" and not hub.session:
+                hub.close()
+
+
+def notice(text):
+    if os.isatty(2):
+        print(text, file=sys.stderr, flush=True)
+    elif shutil.which("notify-send"):
+        try:
+            subprocess.run(["notify-send","Dupla",text], timeout=3, check=False)
+        except (OSError,subprocess.SubprocessError):
+            pass
+
+
+def open_browser(hub,url,mode):
+    """El primer POST autenticado confirma que la página ejecutó el JS."""
+    if mode == "manual":
+        return
+    if mode == "auto":
+        # Un abridor puede quedar esperando a que se cierre el navegador.
+        def default():
+            try:
+                webbrowser.open(url,new=2)
+            except (OSError,webbrowser.Error,subprocess.SubprocessError):
+                pass
+        threading.Thread(target=default,daemon=True).start()
+        if hub.loaded.wait(8) or hub.dead.is_set():
+            return
+    firefox = shutil.which("firefox")
+    if firefox and not hub.loaded.is_set() and not hub.dead.is_set():
+        try:
+            proc = subprocess.Popen([firefox,"--new-tab",url],stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                    start_new_session=True)
+            threading.Thread(target=proc.wait,daemon=True).start()
+            if hub.loaded.wait(12):
+                return
+        except OSError:
+            pass
+    if not hub.dead.is_set() and not hub.loaded.is_set():
+        notice("No se pudo confirmar la apertura. Ejecuta en una terminal " +
+               "/usr/bin/python3 -B " + shlex.quote(str(Path(__file__).resolve())) + " --manual")
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--manual",dest="mode",action="store_const",const="manual",
+                       help="mostrar el enlace privado únicamente en la terminal")
+    group.add_argument("--firefox",dest="mode",action="store_const",const="firefox",
+                       help="abrir directamente en Firefox")
+    parser.set_defaults(mode="auto")
+    mode = parser.parse_args().mode
+    if mode=="manual" and not os.isatty(1):
+        raise SystemExit("El enlace privado requiere una terminal interactiva.")
     if not getattr(ssl,"HAS_PSK",False) or os.geteuid()==0:
-        raise SystemExit("Abre Dupla como usuario de Niri con Python 3.13+ y TLS-PSK.")
+        notice("Abre Dupla como usuario de Niri con Python 3.13+ y TLS-PSK.")
+        raise SystemExit(1)
     hub = Hub()
     with d.ThreadingHTTPServer(("127.0.0.1",0),Home) as server:
         server.hub = hub
@@ -198,15 +258,21 @@ def main():
         url = f"http://127.0.0.1:{server.server_port}/inicio#{hub.token}"
         if os.isatty(1):
             print("Panel privado de Dupla ·",url,flush=True)
-        threading.Thread(target=webbrowser.open, args=(url,),daemon=True).start()
+        threading.Thread(target=open_browser,args=(hub,url,mode),daemon=True).start()
         try:
             while not hub.dead.is_set():
                 server.handle_request()
-                if not hub.session and time.monotonic()-hub.last > 100:
+                if not hub.session and time.monotonic()-hub.last > (100 if hub.loaded.is_set() else 300):
                     break
         finally:
             hub.close()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except OSError as exc:
+        notice(f"No se pudo iniciar el panel local ({exc.strerror}).")
+        raise SystemExit(1)

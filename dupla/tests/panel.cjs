@@ -31,10 +31,11 @@ const context = vm.createContext({
   },
   fetch:async(url,opts)=>{
     assert.equal(opts.headers["X-Session"],"test");
+    if(url==="/control")return {ok:true,json:async()=>({enabled:JSON.parse(opts.body).enabled, note:"ok"})};
     if(url==="/position")return {ok:true,json:async()=>({side:JSON.parse(opts.body).side||"left",note:"ok"})};
     if(url==="/clipboard")return {ok:true,json:async()=>({enabled:JSON.parse(opts.body).enabled,note:"ok"})};
     if(url==="/signal")sent.push(JSON.parse(opts.body));
-    return {ok:true,json:async()=>({role:"laptop",ram:33,clip:{enabled:false,note:"ok"}})};
+    return {ok:true,json:async()=>({role:"laptop",ram:33,control:{enabled:false,note:"ok"},clip:{enabled:false,note:"ok"}})};
   }
 });
 vm.runInContext(code,context);
@@ -49,6 +50,12 @@ setImmediate(async()=>{
     assert.equal(elements.share.textContent,"Pausar");
     await elements.share.onclick();
     assert.equal(elements.share.textContent,"Compartir");
+    assert.equal(elements.drive.hidden,false);
+    assert.equal(elements.driveAction.textContent,"Activar borde");
+    await elements.driveAction.onclick();
+    assert.equal(elements.driveAction.textContent,"Pausar control");
+    await elements.driveAction.onclick();
+    assert.equal(elements.driveAction.textContent,"Activar borde");
     assert.equal(inputs,0);
     assert.equal(sent[0].type,"offer");
     await elements.screen.onclick();

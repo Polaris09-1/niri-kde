@@ -20,6 +20,7 @@ import webbrowser
 import tempfile
 
 from clipboard_sync import Clipboard
+from control import Control
 
 HERE = Path(__file__).resolve().parent
 PORT = 48765
@@ -160,7 +161,8 @@ def diagnose():
         print(cmd, "disponible" if shutil.which(cmd) else "no encontrado")
     if shutil.which("wayland-info") and os.getenv("WAYLAND_DISPLAY"):
         protocols = run("wayland-info")
-        for name in ("zwlr_data_control_manager_v1", "zwlr_layer_shell_v1", "zwlr_virtual_pointer_manager_v1", "zwp_virtual_keyboard_manager_v1"):
+        for name in ("zwp_keyboard_shortcuts_inhibit_manager_v1", "zwp_pointer_constraints_v1",
+                     "zwp_relative_pointer_manager_v1", "zwlr_data_control_manager_v1", "zwlr_layer_shell_v1", "zwlr_virtual_pointer_manager_v1", "zwp_virtual_keyboard_manager_v1"):
             print(name, "OK" if name in protocols else "no anunciado")
     if shutil.which("systemctl"):
         for unit in ("pipewire", "xdg-desktop-portal", "xdg-desktop-portal-gnome"):
@@ -237,13 +239,18 @@ def context(server, key):
     return ctx
 
 
-def accept(local, peer, key, port=PORT):
+def accept(local, peer, key, port=PORT, cancel=None):
     ctx = context(True, key)
     with socket.create_server((local, port)) as listener:
         end = time.monotonic() + 300
         while time.monotonic() < end:
-            listener.settimeout(max(.1, end - time.monotonic()))
-            conn, address = listener.accept()
+            if cancel and cancel.is_set():
+                raise InterruptedError()
+            listener.settimeout(.5)
+            try:
+                conn, address = listener.accept()
+            except TimeoutError:
+                continue
             if address[0] != peer:
                 conn.close()
                 continue
@@ -284,10 +291,34 @@ def monitor():
     return None
 
 
+def side_file():
+    return Path.home()/".local/state/niri-dupla/borde"
+
+
+def save_side(side):
+    path = side_file()
+    path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        f.write(side.encode())
+    os.replace(f.name,path)
+
+
+def previous_side():
+    try:
+        side = side_file().read_text().strip()
+        if side in SIDES:
+            return side
+    except (OSError, UnicodeError):
+        pass
+    return "left"
+
+
 class Session:
-    def __init__(self, role, peer=None):
+    def __init__(self, role, peer=None, desktop=False):
+        self.desktop = desktop
         self.peer = peer
         self.clip = Clipboard(role)
+        self.control = Control(role == 'laptop', previous_side())
         self.moving = threading.Lock()
         self.role = role
         self.token = secrets.token_urlsafe(32)
@@ -314,6 +345,7 @@ class Session:
 
     def write_packet(self, sock):
         packet = self.payload()
+        self.control.send(packet)
         data = self.clip.outgoing(packet)
         sock.sendall(json.dumps(packet).encode() + b"\n")
         if data:
@@ -325,10 +357,11 @@ class Session:
             raise ValueError("Fin del enlace.")
         packet = json.loads(line)
         self.incoming(packet)
+        self.control.receive(packet)
         self.clip.receive(packet, stream)
 
     def exchange(self, sock):
-        # Un solo hilo toca el socket TLS. Nunca acepta comandos, rutas ni archivos.
+        # Un único hilo toca TLS. El control requiere activación local en los dos extremos.
         next_sample = 0
         try:
             with sock.makefile("rb") as stream:
@@ -347,11 +380,16 @@ class Session:
                     else:
                         self.write_packet(sock)
                         self.read_packet(stream)
-                        self.stop.wait(.25)
+                        if self.control.ready:
+                            # Sin cola de 250 ms en el camino del mouse.
+                            self.stop.wait(.004 if self.control.busy else .035)
+                        else:
+                            self.stop.wait(.20)
         except (OSError, ValueError, queue.Full, RecursionError):
             print("Se interrumpió el enlace.")
         finally:
             self.stop.set()
+            self.control.stop()
             self.clip.enable(False)
 
 
@@ -402,21 +440,44 @@ class Panel(BaseHTTPRequestHandler):
             body = self.rfile.read(size)
             if self.path == "/end":
                 session.stop.set()
+                session.control.stop()
                 session.clip.enable(False)
             elif session.stop.is_set() and self.path != "/poll":
                 return self.send(b"{}", code=410)
-            elif self.path in ("/position", "/clipboard"):
+            elif self.path in ("/position", "/clipboard", "/control"):
                 args = json.loads(body)
                 if not isinstance(args, dict):
                     raise ValueError()
-                if self.path == "/position":
+                if self.path == "/control":
+                    if not session.desktop:
+                        return self.send(b"{}",code=403)
+                    with session.control.lock:
+                        if session.stop.is_set():
+                            return self.send(b"{}",code=410)
+                        session.control.enable(args.get("enabled"),args.get("quick",True))
+                        info = session.control.status()
+                elif self.path == "/position":
                     if session.role != "laptop" or not session.peer:
                         return self.send(b"{}", code=403)
-                    with session.moving:
-                        try:
-                            info = position(session.peer, args.get("side"))
-                        except ValueError as e:
-                            info = dict(note=str(e))
+                    if not session.desktop:
+                        with session.moving:
+                            try:
+                                info = position(session.peer,args.get("side"))
+                            except ValueError as e:
+                                info = dict(note=str(e))
+                        return self.send(json.dumps(info).encode())
+                    with session.control.lock:
+                        side = args.get("side",session.control.side)
+                        if not isinstance(side,str) or side not in SIDES:
+                            raise ValueError()
+                        if side != session.control.side:
+                            session.control.stop("Borde cambiado. Activa el control otra vez.")
+                            session.control.side = side
+                            try:
+                                save_side(side)
+                            except OSError:
+                                return self.send(json.dumps(dict(side=side,note="Solo en esta sesión")).encode())
+                        info = dict(side=side, note="AIO · " + SIDES[side])
                 else:
                     with session.clip.lock:
                         if session.stop.is_set():
@@ -433,7 +494,7 @@ class Panel(BaseHTTPRequestHandler):
                 except queue.Empty:
                     item = None
                 return self.send(json.dumps(dict(role=session.role, event=item, ram=session.ram,
-                                                clip=session.clip.status(), closed=session.stop.is_set())).encode())
+                                                control=session.control.status() if session.desktop else None, clip=session.clip.status(), closed=session.stop.is_set())).encode())
             else:
                 return self.send(b"{}", code=404)
         except (ValueError, queue.Full, RecursionError):

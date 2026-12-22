@@ -27,3 +27,33 @@ article:not([hidden]){display:flex;align-items:center;gap:18px;justify-content:s
 button:focus-visible{outline:2px solid #ffd4e6;outline-offset:2px}
 #remote{height:clamp(310px,49vh,720px)}
 @media(max-width:570px){article:not([hidden]){flex-direction:column;align-items:stretch;gap:10px}.edges{min-width:0}.edges button{font-size:12px}}
+
+[hidden]{display:none!important}
+body.home{background:radial-gradient(ellipse at 20% 0%,#322232,transparent 56%),#131116;min-height:100vh}
+.home main{max-width:670px;margin:auto}
+.home header small{margin-left:auto}
+.home h1{margin:8px 0}
+.home p{line-height:1.5}
+.join{padding:clamp(18px,4vw,38px);background:#201b24;margin:18px 0}
+.eyebrow{font-size:11px;letter-spacing:2px;color:#ffbad4;font-weight:700}
+.localip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-block:1px solid #453847;padding:16px 0;color:#d1c4db;font-size:14px}
+.localip b,.join output{font:600 16px monospace;color:#eddefe}
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.roles button{text-align:left;font-size:16px}
+.roles small{color:inherit;font-weight:400;font-size:13px}
+.join label{display:block;font-size:14px;margin:18px 0 8px;color:#e3d7e7}
+input:not([type=checkbox]){background:#141118;border:1px solid #544256;border-radius:10px;font:16px monospace;padding:14px;width:100%}
+input{accent-color:#ffb3cf}input:focus-visible{outline:2px solid #ffc3da}
+#start{width:100%;background:#ffb3cf;color:#301423;margin-top:20px;font-size:16px}
+#note{color:#ffe1eb;margin-bottom:0}#note:empty{display:none}
+.join output{display:block;background:#17121b;border:1px dashed #bfaaff;border-radius:12px;padding:20px;text-align:center;font-size:22px;line-height:1.6;margin:18px auto;user-select:all}
+#cancel{margin-top:20px}.fine{max-width:60ch;margin:0 auto;text-align:center}
+#drive{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-top:14px}
+#drive div{flex:1 1 330px}
+#drive label{font-size:14px;color:#e3d7e7}
+#drive p{margin:5px 0;font-size:14px}
+#driving{color:#ffc4da}
+#drive[data-live=yes]{border-color:#ff94bc}
+#drive[data-live=yes] strong{color:#ffc4da}
+#drive button{min-width:144px}
+

@@ -2,7 +2,15 @@
 
 La compatibilidad se evalúa por función y en las dos direcciones. Ejecutar dos sesiones de Niri permite apagar uno de los equipos sin perder el escritorio del otro.
 
-## Entrada
+## Entrada propia de Dupla
+
+El proceso del usuario implementa un [cliente del protocolo Wayland](https://wayland.freedesktop.org/docs/html/ch04.html) sobre el socket local del compositor. Utiliza [layer-shell](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-layer-shell-unstable-v1.xml), movimiento relativo, bloqueo de puntero e inhibición de atajos en una superficie visible que recibe el foco. El receptor usa [puntero virtual](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-virtual-pointer-unstable-v1.xml) y [teclado virtual](https://github.com/swaywm/wlroots/blob/master/protocol/virtual-keyboard-unstable-v1.xml). Se toma el mapa del propio receptor. No necesita root, acceso a dispositivos de entrada física o registro de pulsaciones.
+
+La app intercambia lotes acotados de eventos con consentimiento por sesión dentro del enlace TLS. Cada lado renueva su identificador al activar el control. Se liberan los botones y teclas al regresar, pausar o perder el enlace. Las únicas acciones directas de atajos son cuatro operaciones locales fijas que el usuario puede desmarcar. Autorizar control interactivo concede capacidad real de manejar las aplicaciones del equipo. No deben utilizarse datos privados para probarlo.
+
+La prueba de protocolo usa pares de sockets Unix, descriptores de archivos de memoria y un compositor simulado. El emparejamiento usa TLS real en loopback. Faltan pruebas en Niri físico. El portapapeles comparte conexión con la entrada y una imagen grande puede introducir retraso. Los medios se negocian por separado con WebRTC.
+
+## Entrada opcional de Lan Mouse
 
 [Lan Mouse](https://github.com/feschber/lan-mouse#usage) documenta la captura con layer-shell, la emulación con puntero y teclado virtuales, el perfil TOML y la autorización por huella. Está [empaquetado para Arch](https://archlinux.org/packages/extra/x86_64/lan-mouse/). El [modelo de seguridad de Niri](https://niri-wm.github.io/niri/Security-Model.html) describe los protocolos utilizados por esos clientes.
 
@@ -18,8 +26,8 @@ Se comprueban los protocolos anunciados con wayland-info. Es una señal de compa
 
 - El servidor TCP se enlaza a la dirección elegida por la ruta local y solo considera conexiones de la otra IPv4. Usa [TLS 1.3 con PSK de Python y OpenSSL](https://docs.python.org/3/library/ssl.html#ssl.SSLContext.set_psk_server_callback) con 16 bytes aleatorios nuevos por sesión. No se guardan las claves en el perfil ni se pasan por la línea de comandos. Quien tenga la clave y acceso desde la IP permitida puede emparejarse. Protege ambas terminales y su historial visible.
 - El panel en 127.0.0.1 usa puerto aleatorio, secreto efímero en fragmento, cabecera de sesión y validación de origen y de Host. Se debe confiar en las aplicaciones locales y en el perfil del navegador. No se debe reenviar el enlace.
-- Además del portapapeles opcional se intercambian las señales de negociación, el estado declarado de las fuentes y el porcentaje de RAM del monitor local cuando está disponible. Los mensajes no pueden iniciar cámara, micrófono, shell ni lecturas de archivos. Cerrar la sesión detiene las pistas cuando el navegador procesa el cierre. Usa los indicadores nativos para comprobarlo.
-- El canal del mouse tiene su propia autorización y ciclo de vida. Las [reglas de firewalld](https://firewalld.org/documentation/man-pages/firewall-cmd.html) se limitan a un origen, destino, puerto y tiempo. No se crean reglas permanentes.
+- Además de la entrada y el portapapeles opcionales se intercambian las señales de negociación, el estado declarado de las fuentes y el porcentaje de RAM del monitor local cuando está disponible. Las señales multimedia por sí solas no pueden encender la cámara ni el micrófono. Cerrar la sesión detiene las pistas cuando el navegador procesa el cierre. Usa los indicadores nativos para comprobarlo.
+- El canal opcional de Lan Mouse tiene su propia autorización y ciclo de vida. Las [reglas de firewalld](https://firewalld.org/documentation/man-pages/firewall-cmd.html) se limitan a un origen, destino, puerto y tiempo. No se crean reglas permanentes.
 - El perfil directo usa [NetworkManager](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html) con IPv4 manual y never-default. No activa encaminamiento ni comparte el Wi-Fi. El filtro de rutas es conservador y debe repetirse si cambia la VPN.
 
 ## Portapapeles y energía
@@ -36,6 +44,7 @@ Desde la carpeta dupla, ejecuta:
 
 ```bash
 python -B -m unittest discover -s tests -v
+node tests/inicio.cjs
 node tests/panel.cjs
 node tests/energia.cjs
 ```

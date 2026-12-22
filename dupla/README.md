@@ -1,8 +1,55 @@
-# Dupla · conexión local entre dos equipos con Niri
+# Dupla · beta para dos escritorios Niri
 
-Versión experimental para Arch Linux. La AIO y la laptop conservan sus sesiones. Puedes usar el mouse de la laptop en la AIO, compartir una ventana en directo y enviar imagen o voz en sentido contrario. El monitor de recursos de la AIO puede funcionar sin la laptop. **Cada función se inicia a petición**.
+La app comparte el teclado y el mouse a través de Wayland sin necesitar Lan Mouse. La laptop envía la entrada y la AIO la recibe. Cada computadora conserva su escritorio. El portapapeles, una ventana, cámara y micrófono se pueden compartir en ambas direcciones con permisos separados. El monitor de la AIO sigue funcionando de forma independiente.
 
-## Actualizar ambos equipos
+## Instalar en cada equipo
+
+Usa una sesión gráfica desbloqueada de este escritorio Niri con Quickshell, el módulo de bloqueo activo y **una pantalla activa por equipo**. En Arch se necesita Python 3.13+ con TLS-PSK, iproute2 y Firefox u otro navegador compatible con WebRTC. Para el portapapeles, instala wl-clipboard y python-pillow. Para autorizar temporalmente una conexión en firewalld, se necesita polkit y un agente de autenticación.
+
+Si ya tienes el repositorio en la ubicación de Dupla, ejecuta
+
+```bash
+git -C ~/niri-dupla pull --ff-only &&
+cd ~/niri-dupla/dupla &&
+python instalar.py
+```
+
+Para una copia nueva usa primero `git clone https://github.com/Polaris09-1/niri-kde.git ~/niri-dupla`. El instalador crea una entrada de menú en el perfil del usuario. No reemplaza el escritorio ni registra servicios de inicio. Conserva la carpeta. Para quitar el acceso usa `python instalar.py --quitar`. Para abrir la app desde la terminal usa `python escritorio.py`.
+
+## Primera conexión
+
+1. Sal de Lan Mouse en los dos equipos. Conserva su configuración para poder volver a ella. Abre **Dupla** en cada uno desde el cajón de aplicaciones. El panel funciona en una pestaña local. Cada pantalla de bienvenida indica su propia IPv4.
+2. En la AIO elige **All-in-One** e indica la IP de la laptop. Si usas firewalld marca el permiso temporal y pulsa **Crear invitación**. Autoriza el diálogo del sistema si corresponde. Solo se permite esa IP hacia la dirección local elegida por cinco minutos en TCP 48765.
+3. En la laptop elige **Laptop**, introduce la IP de la AIO y transcribe la clave de un uso que ves en la AIO. Mantén privados la clave y los enlaces de ambos paneles. Los dos equipos deben abrir la misma versión con el mismo método de conexión.
+4. En la laptop selecciona el lado de la AIO. En la AIO pulsa **Permitir control** y en la laptop **Activar borde**. La franja violeta en la laptop indica el límite de paso. Entra desde dentro del escritorio sin tener teclas pulsadas. Al pasar al otro lado se pone rosa. Haz clic donde quieras escribir.
+5. Vuelve por el mismo borde en sentido inverso o pulsa **F12** en la laptop. El regreso no requiere crear otra conexión. Para mover la AIO elige un borde nuevo en la laptop y vuelve a activar el control en ambos paneles. Se recuerda el lado elegido.
+6. **Pausar control** detiene el teclado y el mouse. El portapapeles y los medios son independientes. **Desconectar** cierra la sesión completa. Mantén ambas pestañas abiertas. Si las recargas, vuelve a empezar.
+
+### Atajos y pantalla
+
+En la AIO el modo de atajos de Dupla viene seleccionado y solo actúa tras aceptar el control. Interpreta las posiciones físicas de las cuatro combinaciones de este escritorio. Al desmarcarlo, Niri procesa las teclas virtuales con la configuración local. La distribución se toma del receptor.
+
+| Combinación | Acción al controlar la AIO |
+| --- | --- |
+| Super + T | Abrir Alacritty |
+| Super + A | Abrir el cajón de Quickshell |
+| Super + S | Abrir Ajustes |
+| Super + D | Abrir Fuzzel |
+| F12 | Devolver el control a la laptop |
+
+**Pantalla y energía** abre el panel local. Para instalar los tres modos de apagado en un escritorio anterior, sigue la sección de actualización de pantalla que aparece más abajo. El botón abre los ajustes de la máquina donde lo pulses.
+
+### Uso seguro y límites
+
+- Quien recibe permiso de control puede operar tu escritorio, incluida la terminal. Comprueba los dos equipos personalmente. Utiliza una red de confianza. No compartas el acceso con terceros. No abras puertos en el router.
+- Para la primera prueba, mantén un dispositivo de entrada local disponible. Si no aparece la franja, comprueba `python dupla.py estado` y `qs -c bloqueo ipc call bloqueo estado`. El segundo debe indicar `desbloqueado`. Si falla la comprobación, el control se pausa.
+- El control requiere los protocolos de Wayland necesarios para el borde, el bloqueo del puntero, los atajos y la entrada virtual. No modifica el mapa de teclado ni los archivos de Niri. Complementos del navegador y diálogos del compositor pueden capturar combinaciones especiales.
+- Antes de bloquear, trabajar con datos privados o dejar el equipo solo, desconecta Dupla. El control intenta detenerse si detecta un bloqueo o una pérdida de comunicación. No uses este sistema para introducir contraseñas. No hay control remoto desatendido.
+- La prueba con un compositor simulado no valida la experiencia en un equipo físico. Comprueba primero **F12**, el regreso por el borde, mayúsculas y **Super + T** en una ventana vacía. Si algo falla, desconecta la beta y abre Lan Mouse. El modo anterior de terminal sigue disponible más abajo.
+- Para el portapapeles, pulsa **Compartir** en ambos. Para transmitir una ventana o usar la cámara, usa los botones del panel y los permisos del navegador. Los dos equipos pueden utilizar Wi-Fi o las IP del cable directo. La transmisión de pantalla sigue siendo una vista de una ventana o monitor. No convierte la AIO en salida HDMI ni exporta micrófono o cámara como dispositivos del sistema.
+
+## Actualizar solo los ajustes de pantalla
+
 
 Si ya tienes la carpeta de Dupla, cierra los paneles anteriores. Con la sesión desbloqueada, ejecuta en cada equipo
 
@@ -25,7 +72,11 @@ La elección se guarda en cada equipo y funciona con Dupla cerrada. Afecta a tod
 El apagado por inactividad puede ocurrir antes de que el equipo se bloquee. Apagar una pantalla no protege la sesión.
 
 
-## 1. Preparar los dos equipos
+## Modo anterior opcional con Lan Mouse y terminal
+
+Las siguientes secciones describen el flujo alternativo. No lo ejecutes a la vez que el control de la app.
+
+### 1. Preparar los dos equipos
 
 Desde cada escritorio, abre una terminal. Usa una red local de confianza que permita comunicaciones entre clientes. Antes de actualizar Arch, revisa sus [avisos](https://archlinux.org/news/).
 
@@ -40,7 +91,7 @@ Si esa copia ya existe, actualízala con `git -C ~/niri-dupla pull --ff-only`. N
 
 Apunta la IPv4 Wi-Fi de cada equipo. Sustituye `IP_AIO` e `IP_LAPTOP` en los ejemplos por esas direcciones. Evita las de VPN, Docker o máquinas virtuales. Mantén el teclado y el mouse físicos al alcance.
 
-## 2. Pasar el mouse y el teclado
+### 2. Pasar el mouse y el teclado
 
 Cierra otras instancias de Lan Mouse. En la **AIO**, ejecuta primero:
 
@@ -60,7 +111,7 @@ python dupla.py raton IP_AIO right
 - Para apagar el control, desactiva el cliente y sal de Lan Mouse en ambos equipos. Revoca la huella en la AIO cuando dejes de confiar en el emisor. Cerrar el panel de vídeo no cierra Lan Mouse. Detén el control antes de bloquear la sesión o introducir datos sensibles.
 - El perfil creado se guarda en `$XDG_CONFIG_HOME/lan-mouse/config.toml` o `~/.config/lan-mouse/config.toml`. Si cambias de IP, actualízala en Lan Mouse y en tu perfil. Para revertir, renombra únicamente el archivo que hayas creado con esta herramienta.
 
-## 3. Abrir los paneles de Dupla
+### 3. Abrir los paneles de Dupla
 
 Usa otra terminal en cada equipo. El panel requiere Python 3.13 o posterior con `ssl.HAS_PSK`, navegador actual y una sesión gráfica. Primero, en la **AIO**:
 
@@ -107,7 +158,7 @@ Se envía la última copia nueva de texto plano UTF-8 (256 KiB) o imagen PNG/JPE
 Si falta algún paquete instala `sudo pacman -Syu --needed wl-clipboard python-pillow` en el equipo afectado. Usa dos terminales dentro de Niri y la misma versión de Dupla en ambos. El proceso necesita soporte de control del portapapeles en Wayland. El panel debe seguir abierto mientras compartes. Tras desconectar hay que aceptar otra vez en ambos.
 
 
-## 4. Cable directo opcional
+## Cable directo opcional
 
 Conecta los puertos Ethernet con un latiguillo RJ45 Cat 6 recto. Conserva el Wi-Fi. Consulta `nmcli device status` en cada equipo y sustituye `INTERFAZ` por el nombre real de su Ethernet. Antes de activar, revisa que la interfaz esté libre y que ninguna ruta ni VPN utilice la subred propuesta. Si NetworkManager ya conectó un perfil, comprueba su uso antes de desconectarlo.
 

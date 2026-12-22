@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dupla · Conectar</title>
+<link rel="stylesheet" href="/panel.css">
+<link rel="icon" href="/marca.svg">
+<body class="home">
+<main>
+  <header><img src="/marca.svg" width="48" height="48" alt=""><strong>Dupla</strong><small>Para Niri · Beta</small></header>
+  <section class="join">
+    <div class="eyebrow">TU ESPACIO DE TRABAJO</div>
+    <h1>Dos pantallas, un teclado.</h1>
+    <p>Abre Dupla en ambos equipos. Empieza por la pantalla que quieres controlar.</p>
+    <div class="localip"><span>IP de este equipo</span><b id="ips">Buscando…</b></div>
+    <form id="form">
+      <div class="roles">
+        <button id="aio" type="button" aria-pressed="true">All-in-One<small>Recibir el control</small></button>
+        <button id="laptop" type="button" aria-pressed="false">Laptop<small>Usar mi teclado y mouse</small></button>
+      </div>
+      <label id="peerLabel" for="peer">IP de la laptop</label>
+      <input id="peer" required autocomplete="off" inputmode="decimal" placeholder="IPv4 del otro equipo" maxlength="15">
+      <div id="keyRow" hidden><label for="pin">Clave temporal de la AIO</label>
+      <input id="pin" type="password" placeholder="8 grupos de 4 caracteres" autocomplete="off" maxlength="50" spellcheck="false"></div>
+      <label id="fire"><input type="checkbox" id="permit"> Permitir esta IP en firewalld durante 5 minutos (TCP 48765)</label>
+      <button id="start" type="submit" disabled>Crear invitación</button>
+    </form>
+    <p id="note" role="status"></p>
+    <output id="code" hidden></output>
+    <button id="cancel" hidden>Cancelar y cerrar</button>
+  </section>
+  <p class="fine">Cierra Lan Mouse antes de usar el control de Dupla. La sesión empieza con el teclado compartido, el portapapeles y los medios apagados.</p>
+</main>
+<script src="/inicio.js"></script></body></html>

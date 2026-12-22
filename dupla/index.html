@@ -4,10 +4,16 @@
 <title>Dupla · Niri</title>
 <link rel="stylesheet" href="/panel.css">
 <main>
-  <header><strong><i></i> Dupla</strong><span id="role">Enlace local</span><span id="ram"></span><button id="exit">Desconectar</button></header>
+  <header><strong><i></i> Dupla</strong><span id="role">Enlace local</span><span id="ram"></span><button id="energy" hidden>Pantalla y energía</button><button id="exit">Desconectar</button></header>
+  <article id="drive" hidden>
+    <div><strong>Teclado y mouse</strong><p id="driveHint">Control manual entre estos dos equipos</p>
+      <label id="quickRow" hidden><input type="checkbox" id="quick" checked> Usar atajos de Dupla para Super + T, A, S y D</label>
+      <small id="driving" role="status">Control apagado</small></div>
+    <button id="driveAction" disabled>Activar</button>
+  </article>
   <div class="tools">
     <article id="layout" hidden>
-      <div><strong>Posición de la AIO</strong><p>Elige por dónde sale el puntero de la laptop.</p><small role="status" id="where"></small></div>
+      <div><strong>Posición de la AIO</strong><p id="edgeHint">Cambiar de borde pausa el control. Actívalo de nuevo en los dos equipos.</p><small role="status" id="where"></small></div>
       <div class="edges" role="group" aria-label="Borde de la laptop">
         <button id="top">↑ Arriba</button><button id="left">← Izquierda</button>
         <span>Laptop</span><button id="right">Derecha →</button><button id="bottom">↓ Abajo</button>

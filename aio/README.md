@@ -4,7 +4,7 @@ El escritorio en columnas de [niri-kde](../README.md) para una instalación nuev
 
 ## Conectar con una laptop
 
-[Dupla](../dupla/README.md) permite compartir una ventana, audio y cámara de forma voluntaria, cambiar el borde de Lan Mouse y compartir texto y capturas. La guía incluye la actualización del temporizador de pantalla de Ajustes → Energía. Es un complemento experimental para dos sesiones ya instaladas. No hace falta reinstalar el escritorio.
+[Dupla](../dupla/README.md) permite compartir una ventana, audio y cámara de forma voluntaria, controlar la AIO desde la laptop sin depender de Lan Mouse y compartir texto y capturas. La guía incluye la actualización del temporizador de pantalla de Ajustes → Energía. Es un complemento experimental para dos sesiones ya instaladas. No hace falta reinstalar el escritorio.
 
 ## Requisitos básicos
 

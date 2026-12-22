@@ -2,8 +2,10 @@
 const $ = id => document.getElementById(id);
 const token = location.hash.slice(1);
 history.replaceState(null, "", "/");
-const pc = new RTCPeerConnection({iceServers: []});
-const remote = new MediaStream();
+let pc;
+try { pc = new RTCPeerConnection({iceServers: []}); }
+catch { pc = {connectionState:"failed", close(){}}; }
+const remote = typeof MediaStream === "function" ? new MediaStream() : null;
 $("remote").srcObject = remote;
 let video = null, mic = null, source = "off", generation = 0;
 let finished = false, started = false, pending = false;
@@ -19,6 +21,35 @@ async function post(url, data) {
 }
 const send = data => post("/signal", data);
 
+let controlOn=false,changing=false;
+function paintControl(c, role) {
+  if (!c || finished) return;
+  $("drive").hidden=false;
+  $("energy").hidden=false;
+  controlOn=c.enabled;
+  $("drive").setAttribute("data-live",c.busy?"yes":"no");
+  $("driveAction").textContent=c.enabled?"Pausar control":role==="aio"?"Permitir control":"Activar borde";
+  $("driveAction").setAttribute("aria-pressed",String(c.enabled));
+  $("driveAction").disabled=changing;
+  $("quickRow").hidden=role!=="aio";
+  $("quick").disabled=c.enabled;
+  $("driving").textContent=c.busy?(role==="aio"?"La laptop controla este equipo":"Controlando la AIO · F12 para volver"):c.note;
+  $("driveHint").textContent=role==="aio"?"Autoriza solo tu laptop. Podrá usar el mouse y el teclado de este escritorio.":"Cierra Lan Mouse en ambos equipos. Cruza el borde violeta y regresa por el mismo lado o pulsa F12.";
+}
+$("driveAction").onclick=async()=>{
+  if(changing || finished)return;
+  changing=true;
+  $("driveAction").disabled=true;
+  try{
+    const state=await post("/control",{enabled:!controlOn,quick:$("quick").checked});
+    changing=false;
+    paintControl(state,$("role").textContent==="Laptop"?"laptop":"aio");
+  }catch{fail();}
+};
+
+$("energy").onclick = () => post("/energy").catch(()=>{
+  $("notice").textContent="Abre Ajustes → Energía en este equipo.";
+});
 const edges = ["top","left","right","bottom"];
 let moving = false, switching = false, sharing = false;
 function clipState(c) {
@@ -44,13 +75,13 @@ async function move(side) {
   if (finished || moving) return;
   moving = true;
   for (const key of edges) $(key).disabled = true;
-  $("where").textContent = "Consultando Lan Mouse…";
+  $("where").textContent = "Consultando el borde…";
   try {
     const data = await post("/position", {side});
     if (finished) return;
     if (data.side) for (const key of edges) $(key).setAttribute("aria-pressed", String(data.side === key));
     $("where").textContent = data.note;
-  } catch { $("where").textContent = "Comprueba Lan Mouse y vuelve a elegir el borde."; }
+  } catch { $("where").textContent = "Vuelve a elegir el borde."; }
   finally {
     moving = false;
     for (const key of edges) $(key).disabled = finished;
@@ -65,7 +96,7 @@ function stopMedia() {
   pc.close();
   $("remote").srcObject = null;
   $("status").textContent = "Sin audio ni vídeo";
-  $("hint").textContent = "Puedes seguir usando el portapapeles y Lan Mouse. Para recuperar el vídeo, inicia otra sesión.";
+  $("hint").textContent = "Puedes seguir usando el portapapeles y el control. Para recuperar el vídeo, inicia otra sesión.";
   $("notice").textContent = "Revisa los permisos de red del navegador.";
   draw();
 }
@@ -104,7 +135,9 @@ function release() {
 function end(reason) {
   if (finished) return;
   finished = true;
-  for (const key of [...edges, "share"]) $(key).disabled = true;
+  for (const key of [...edges, "share", "driveAction", "energy"]) $(key).disabled = true;
+  $("driving").textContent = "Control desconectado";
+  $("driveAction").textContent = "Desconectado";
   $("sharing").textContent = "Desconectado";
   $("share").setAttribute("aria-pressed", "false");
   $("share").textContent = "Compartir";
@@ -206,9 +239,11 @@ async function describe(desc) {
 async function poll() {
   if (finished) return;
   try {
-    const {role,event,closed,ram,clip} = await post("/poll");
+    const {role,event,closed,ram,clip,control} = await post("/poll");
     if (finished) return;
     if (!switching) clipState(clip);
+    if (control === null) $("edgeHint").textContent = "Borde de Lan Mouse para esta sesión.";
+    if (!changing) paintControl(control,role);
     if (closed) return fail();
     $("role").textContent = role === "aio" ? "All-in-One" : "Laptop";
     $("ram").textContent = ram == null ? "" : "RAM de la AIO · " + ram + " %";
@@ -217,6 +252,7 @@ async function poll() {
       move();
     }
     try {
+      if (pc.connectionState === "failed") {started=true; stopMedia();}
       if (!mediaDown) {
         if (!started) {
           started = true;
